@@ -14,23 +14,34 @@ READING = {"time_fwhm_px": 45.0, "energy_fwhm_px": 18.0, "time_rms_px": 40.0, "e
 GOAL = {"time_fwhm_px": 40.0, "energy_fwhm_px": 20.0}
 
 
+REFERENCED = sorted(p.name for p in controller.POLICIES.iterdir() if (p / "episodes.npz").exists())
+
+
 @pytest.fixture(scope="module")
 def policy():
     return controller.Policy(NAME)
 
 
-def test_runner_reproduces_the_torch_policy(policy):
-    with np.load(controller.POLICIES / NAME / "reference.npz") as ref:
+@pytest.fixture(scope="module", params=REFERENCED)
+def referenced(request):
+    """Every policy in policies/ with reference episodes (the stand-in and the trained candidates)."""
+    return controller.Policy(request.param)
+
+
+def test_runner_reproduces_the_torch_policy(referenced):
+    policy = referenced
+    with np.load(controller.POLICIES / policy.name / "reference.npz") as ref:
         actions = np.array([policy.act(x.astype(float)) for x in ref["inputs"]])
         np.testing.assert_allclose(actions, ref["actions"], atol=1e-5)
     assert np.abs(actions).max() > 0.9                  # the reference reaches the saturated range
 
 
-def test_inputs_reproduce_the_training_env(policy):
+def test_inputs_reproduce_the_training_env(referenced):
     """Episodes of the training env with the policy's actions, random ones and runs at full scale that the budget
     clips, some declined (0), at session step settings: the change of each action and the inputs after it."""
+    policy = referenced
     m = policy.manifest
-    with np.load(controller.POLICIES / NAME / "episodes.npz") as e:
+    with np.load(controller.POLICIES / policy.name / "episodes.npz") as e:
         episodes = [{k: e[f"{k}_{i}"] for k in ("goals", "readings", "actions", "changes", "inputs", "budget",
                                                  "net0", "step_scale") if f"{k}_{i}" in e.files}
                     for i in range(sum(f.startswith("goals_") for f in e.files))]
