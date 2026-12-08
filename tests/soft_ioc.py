@@ -20,14 +20,14 @@ from caproto import ChannelDouble, ChannelInteger, ChannelType
 from caproto.server import PVGroup, pvproperty, run
 
 from conftest import N_FRAMES, background, served, snapshots
-from twobunch_deploy import pvs
+from twobunch_deploy import pvs, screen
 
 EPICS_EPOCH = 631152000
 recorded = snapshots(N_FRAMES)
 images = {"replay": [np.asarray(s[pvs.CAMERA], np.int16) for s in recorded]}
 images["nobeam"] = [np.round(background()).astype(np.int16).ravel()] * N_FRAMES
-images["edge"] = [np.roll(a.reshape(1024, 1024), -int(np.argmax(a.reshape(1024, 1024).sum(axis=0))), axis=1).ravel()
-                  for a in images["replay"]]
+images["edge"] = [np.roll(a.reshape(1024, 1024), -(screen.crop(a, background()).x or 0), axis=1).ravel()
+                  for a in images["replay"]]      # the beam's centre moved to the first column
 values = [served(s) for s in recorded]
 INTEGERS = (pvs.CAMERA_COUNTER, *[name for name in pvs.CAMERA_SETTINGS if name.endswith("_RBV")])
 channels = {name: ChannelInteger(value=int(v)) if name in INTEGERS else ChannelDouble(value=v)
