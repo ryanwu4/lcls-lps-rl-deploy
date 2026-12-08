@@ -1,10 +1,10 @@
 """Channel Access reads through pyepics. v1 is read-only: this module only ever reads.
 
-- frames(): every DTOTR2 frame published during a capture, with its pulse ID
-- get(): one read of a scalar PV in pvs.READ; camera_settings(): the DTOTR2 camera's ROI, orientation, exposure,
-  gain, pixel size, and where its array comes from and its size
-- updates(): every update of some scalar PVs while a block runs (the TCAV readbacks during frames())
-- describe(): one read of several PVs with their metadata (the magnets at each step, check_pvs())
+- frames(): distinct frames of the XTCAV screen, read one at a time, each with its pulse ID
+- get(): one read of a scalar PV in pvs.READ; camera_settings(): the screen camera's pixel size and image size
+- updates(): every update of some scalar PVs while a block runs (the RF, XTCAV, bunch-length and beam PVs during
+  frames())
+- describe(): one read of several PVs with their metadata (the slow PVs at each step, check_pvs())
 """
 from __future__ import annotations
 
@@ -17,12 +17,14 @@ import numpy as np
 
 from . import pvs
 
+READS_PER_FRAME = 3     # frames() reads at most this many times the frames it is asked for
+
 
 class Frame(NamedTuple):
     pulse_id: int       # timestamp nanoseconds & 0x1ffff
     timestamp: float    # EPICS timestamp of the frame, POSIX seconds
-    received: float     # when the callback got it, POSIX seconds on this host
-    data: np.ndarray    # the raw flat array as published; screen.trained_frame reshapes and orients it
+    received: float     # when the read returned it, POSIX seconds on this host
+    data: np.ndarray    # the flat array as published; screen.crop reshapes it
 
 
 class Update(NamedTuple):
@@ -32,25 +34,34 @@ class Update(NamedTuple):
     value: float
 
 
-def frames(seconds: float) -> list[Frame]:
-    """Every DTOTR2 frame the camera publishes during the next `seconds`.
+def frames(n: int, every_s: float, accept=None) -> list[Frame]:
+    """Distinct frames of the XTCAV screen, read one at a time `every_s` apart, until `n` of them pass `accept` (a
+    function of the flat array; every frame passes if None), or after READS_PER_FRAME x n reads. Returns every distinct
+    frame read, passed or not: with no beam fewer than n pass.
 
-    Subscribes for this call only and disconnects at the end. Each frame comes from one monitor callback,
-    so its data, timestamp and pulse ID belong to the same update. The first frame is the IOC's current
-    one when the subscription starts: it is old if the camera has stopped (compare received and timestamp).
+    Each read gets the IOC's current frame, its data, timestamp and pulse ID from the same reply; a read with the
+    timestamp of the read before (the camera hasn't published since) is left out, so a camera that has stopped gives
+    one frame, its last, which is old (compare received and timestamp). Single reads, not a monitor: a frame is 2 MB,
+    published at up to the beam rate (at FACET a camera monitor left subscribed piled up 40 GB, 12-03).
     """
-    got = []
-
-    def keep(value, nanoseconds, timestamp, **_):   # runs in pyepics' Channel Access thread: only append
-        got.append(Frame(nanoseconds & 0x1ffff, timestamp, time.time(), value))
-
-    # A frame is larger than pyepics monitors by default, so the monitor is requested explicitly. DBE_VALUE
-    # only: alarm-state changes would resend the current frame.
-    pv = epics.PV(pvs.CAMERA, auto_monitor=epics.dbr.DBE_VALUE, callback=keep)
+    got, passed, last = [], 0, None
+    pv = epics.PV(pvs.CAMERA, auto_monitor=False)
     try:
-        time.sleep(seconds)
-    finally:    # also on an interrupt: on 12-03 a capture stopped by Ctrl-C kept its subscription, and every frame
-        pv.disconnect()     # after it (~25 MB/s) piled up in its list until the kernel died at ~40 GB, twice
+        for i in range(READS_PER_FRAME * n):
+            if passed >= n:
+                break
+            if i:
+                time.sleep(every_s)
+            meta = pv.get_with_metadata(form="time", as_numpy=True, timeout=5)
+            if meta is None:
+                raise TimeoutError(f"no answer from {pvs.CAMERA}")
+            if meta["timestamp"] == last:
+                continue
+            last = meta["timestamp"]
+            got.append(Frame(meta["nanoseconds"] & 0x1ffff, meta["timestamp"], time.time(), meta["value"]))
+            passed += accept is None or bool(accept(meta["value"]))
+    finally:    # also on an interrupt
+        pv.disconnect()
     return got
 
 
@@ -71,12 +82,8 @@ def get(name: str, as_string: bool = False):
 
 
 def camera_settings() -> dict:
-    """The DTOTR2 camera readbacks in pvs.CAMERA_SETTINGS, keyed by PV suffix (e.g. "MinX_RBV").
-
-    The orientations and reverses are enums, read as their labels ("Positive", "No").
-    """
-    enums = ("_ORIENT", "ReverseX_RBV", "ReverseY_RBV")
-    return {name.rsplit(":", 1)[1]: get(name, as_string=name.endswith(enums)) for name in pvs.CAMERA_SETTINGS}
+    """The screen camera's readbacks in pvs.CAMERA_SETTINGS, keyed by PV suffix (e.g. "RESOLUTION")."""
+    return {name.rsplit(":", 1)[1]: get(name) for name in pvs.CAMERA_SETTINGS}
 
 
 class Updates(list):
