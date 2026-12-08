@@ -49,6 +49,7 @@ The FACET stages, ported. Each is tested offline; none has been run on lcls-srv0
 | `console.ipynb` | The calls for a session at the machine, with its checklists |
 | `commissioning.ipynb` | One section per stage |
 | `tests/` | Offline tests; never imported by the package |
+| `sim/` | The flight sim: offline practice for the console against a simulated machine, with off-nominal scenarios; set-up and use in `sim/README.md` |
 | `tools/session_table.py` | One table per session day from the copied-back records (run here, not on the host) |
 | `tools/env_episodes.py` | A policy's `episodes.npz` from the training env, until the exporter writes it |
 | `docs/LCLS_DIFFERENCES.md` | Every difference from FACET's `main`, with its reason; what was taken from Zihan's notebook; the open questions |
