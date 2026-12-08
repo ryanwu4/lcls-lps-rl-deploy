@@ -32,19 +32,22 @@ def test_inputs_reproduce_the_training_env(policy):
     m = policy.manifest
     with np.load(controller.POLICIES / NAME / "episodes.npz") as e:
         episodes = [{k: e[f"{k}_{i}"] for k in ("goals", "readings", "actions", "changes", "inputs", "budget",
-                                                 "step_scale") if f"{k}_{i}" in e.files}
+                                                 "net0", "step_scale") if f"{k}_{i}" in e.files}
                     for i in range(sum(f.startswith("goals_") for f in e.files))]
     for e in episodes:
         readings = [dict(zip(controller.READING, r)) for r in e["readings"]]
-        goal = {g["key"]: v for g, v in zip(m["goals"], e["goals"])}
-        episode = controller.Episode(policy, goal, readings[0], step_scale=e.get("step_scale"))
-        # the env works in float32: a sigma_z goal error (log10, / 0.0414) is resolved to about 1e-5
+        goals = [{g["key"]: v for g, v in zip(m["goals"], row)} for row in np.atleast_2d(e["goals"])]
+        net0 = e.get("net0", np.zeros(len(m["controls"])))         # net since arm when the episode began (the detune)
+        episode = controller.Episode(policy, goals[0], readings[0], step_scale=e.get("step_scale"))
+        # the env works in float32: a goal error (log10, / 0.05) is resolved to about 1e-5
         np.testing.assert_allclose(episode.inputs(), e["inputs"][0], atol=1e-4)
         for t, action in enumerate(e["actions"]):
-            change = controller.clip(action, episode.step, episode.change, e["budget"])
-            # the env clips in float32 against its net change since the start
+            change = controller.clip(action, episode.step, net0 + episode.change, e["budget"])
+            # the env and the runner clip against the net change since arm
             np.testing.assert_allclose(change, e["changes"][t], atol=1e-5, rtol=1e-6)
             episode.advance(action, change, readings[t + 1])
+            if len(goals) > t + 1 and goals[t + 1] != goals[t]:    # a goal change after this reading, as the env makes
+                episode.set_goal(goals[t + 1], readings[t + 1])
             np.testing.assert_allclose(episode.inputs(), e["inputs"][t + 1], atol=1e-4)
     done = [e for e in episodes if len(e["actions"]) == m["episode_length"]]
     assert len(done) >= 2 and all(e["step_scale"] is not None for e in episodes)
