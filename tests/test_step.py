@@ -75,6 +75,15 @@ def test_xtcav_off_fails_its_check(replay, records, monkeypatch):
     assert [k for k, ok in rec["checks"].items() if not ok] == ["XTCAV on"]
 
 
+def test_xtcav_check_reads_any_name_that_answers():
+    """On if any XTCAV amplitude name that answered reads above TCAV_ON (a stale name at 0 beside a live one doesn't
+    hold every step); off if all that answered read below; with none answering, check_pvs() is the check."""
+    live, stale, dmp0 = pvs.TCAV_AMPLITUDES
+    assert session.tcav_on({live: {"updates": 9, "median": 50.0}, stale: {"updates": 1, "median": 0.0}})
+    assert not session.tcav_on({live: {"updates": 9, "median": 0.4}, stale: {"updates": 1, "median": 0.0}})
+    assert session.tcav_on({live: {"updates": 0}, stale: {"updates": 0}}) and session.tcav_on({})
+
+
 @needs_lcls
 def test_step_settles_after_a_write(replay, records, monkeypatch):
     """A step that starts within SETTLE_S of this process's last write waits for the rest of it first."""

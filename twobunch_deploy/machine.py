@@ -40,9 +40,10 @@ def frames(n: int, every_s: float, accept=None) -> list[Frame]:
     frame read, passed or not: with no beam fewer than n pass.
 
     Each read gets the IOC's current frame, its data, timestamp and pulse ID from the same reply; a read with the
-    timestamp of the read before (the camera hasn't published since) is left out, so a camera that has stopped gives
-    one frame, its last, which is old (compare received and timestamp). Single reads, not a monitor: a frame is 2 MB,
-    published at up to the beam rate (at FACET a camera monitor left subscribed piled up 40 GB, 12-03).
+    timestamp and the data of the read before (the camera hasn't published since) is left out, so a camera that has
+    stopped gives one frame, its last, which is old (compare received and timestamp). The data too, as this camera's
+    timestamps aren't checked yet (capture_test). Single reads, not a monitor: a frame is 2 MB, published at up to the
+    beam rate (at FACET a camera monitor left subscribed piled up 40 GB, 12-03).
     """
     got, passed, last = [], 0, None
     pv = epics.PV(pvs.CAMERA, auto_monitor=False)
@@ -55,9 +56,9 @@ def frames(n: int, every_s: float, accept=None) -> list[Frame]:
             meta = pv.get_with_metadata(form="time", as_numpy=True, timeout=5)
             if meta is None:
                 raise TimeoutError(f"no answer from {pvs.CAMERA}")
-            if meta["timestamp"] == last:
+            if last is not None and meta["timestamp"] == last[0] and np.array_equal(meta["value"], last[1]):
                 continue
-            last = meta["timestamp"]
+            last = meta["timestamp"], meta["value"]
             got.append(Frame(meta["nanoseconds"] & 0x1ffff, meta["timestamp"], time.time(), meta["value"]))
             passed += accept is None or bool(accept(meta["value"]))
     finally:    # also on an interrupt
