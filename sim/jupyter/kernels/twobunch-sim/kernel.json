@@ -1,0 +1,7 @@
+{
+ "argv": ["python", "-m", "ipykernel_launcher", "-f", "{connection_file}",
+          "--IPKernelApp.exec_lines=['import sim.flight as _sim; _sim.console()']"],
+ "display_name": "Two-bunch flight sim",
+ "language": "python",
+ "metadata": {"debugger": false}
+}
