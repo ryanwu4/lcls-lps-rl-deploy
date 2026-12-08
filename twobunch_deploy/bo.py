@@ -101,8 +101,8 @@ class Policy:
 
 class Episode:
     """BO's state for one episode, with simplex.Episode's interface: the net move from where the session was armed
-    (`net` at the start), the point asked for, the rows of data, the latest reading's objective (score). `step_scale`: the
-    session's step setting, which only sets the per-write limit."""
+    (`net` at the start), the point asked for, the rows of data, the latest reading's objective (score).
+    `step_scale`: the session's step setting, which only sets the per-write limit."""
 
     scaled = False                          # no step-setting input
     over = False                            # no episode length: BO isn't restarted
