@@ -7,7 +7,7 @@ import json
 import numpy as np
 import pytest
 
-from conftest import REPO, needs_daq
+from conftest import REPO, needs_lcls
 from test_actuate import armed, fresh  # noqa: F401 (fixtures)
 from test_advise import clean, fake, start  # noqa: F401 (clean: autouse)
 from twobunch_deploy import advise, session
@@ -18,52 +18,47 @@ spec.loader.exec_module(session_table)
 
 
 def test_local_paths_and_step_fields(tmp_path):
-    """A host path maps under the copied-back data folder; a step record gives its reading, frames and PV medians."""
-    host = "/home/fphysics/rwu4/facet2-twobunch-rl-deploy/data/2026-12-03_S5/step_101500.json"
-    assert session_table.local(host, tmp_path) == tmp_path / "2026-12-03_S5" / "step_101500.json"
-    shared = "/u1/facet/physics/data/twobunch_rl/2026-12-03_S5/step_101500.json"       # TWOBUNCH_DATA (12-01)
-    assert session_table.local(shared, tmp_path) == tmp_path / "2026-12-03_S5" / "step_101500.json"
+    """A host path maps under the copied-back data folder; a step record gives its reading, shots and PV medians, and
+    the kept shots' time FWHM in each half of the capture."""
+    host = "/home/physics/rwu4/lcls-lps-rl-deploy/data/2026-12-10_S5/step_121500.json"
+    assert session_table.local(host, tmp_path) == tmp_path / "2026-12-10_S5" / "step_121500.json"
     path = session_table.local(host, tmp_path)
     path.parent.mkdir()
-    path.write_text(json.dumps({"valid": True, "cut_polarity": "-", "streak_um_per_deg": -1035.0,
-                                "polarity": {"+": {"kept": 18}, "-": {"kept": 17}},
-                                "reading": {"spacing_um": 150.0, "drive_sigma_z_um": 90.0},
-                                "phases": {"KLYS:LI11:11:PREQ": {"median": -20.0}},
-                                "drift": {"BLEN:LI11:359:BRAWBR": {"median": 4000.0}},
-                                "beam": {"TORO:LI20:2040:TMITBR": {"median": 1.03e10}},
-                                "slow": {"SIOC:SYS1:ML00:AO553": -1.49},
-                                "per_frame": {"timestamp": [0.0, 1.0, 2.0, 3.0, 4.0, 5.0],
-                                              "tag": ["+", "+", "-", "+", "-", "off"],
-                                              "drop": [False, False, False, True, False, False],
-                                              "band_stats": [{"x_d": 2e-4, "x_w": 1e-4}, {"x_d": 2.2e-4, "x_w": 1e-4},
-                                                             {"x_d": 1e-4, "x_w": 1e-4}, {"x_d": 9e-4, "x_w": 0.0},
-                                                             {"x_d": 1.5e-4, "x_w": 1e-4}, None]}}))
+    path.write_text(json.dumps({"valid": True, "shots": 5, "kept": 3, "frames": 4,
+                                "reading": {"time_fwhm_px": 40.0, "energy_fwhm_px": 20.0},
+                                "rf": {"ACCL:LI22:1:PDES": {"median": -37.2}},
+                                "tcav": {"TCAV:DMPH:360:0:FB_FAST_AACTCUHBR": {"median": 50.0}},
+                                "drift": {"BLEN:LI24:886:BIMAXCUHBR": {"median": 3000.0}},
+                                "beam": {"TORO:CLTH:108:TMIT": {"median": 1.05e9}},
+                                "slow": {"FBCK:FB04:LG01:S5DES": 3300.0},
+                                "per_frame": {"timestamp": [0.0, 1.0, 2.0, 3.0], "rejected": [None, None, "edge", None],
+                                              "widths": [{"time_fwhm_px": 40.0}, {"time_fwhm_px": 44.0},
+                                                         {"time_fwhm_px": 90.0}, {"time_fwhm_px": 38.0}]}}))
     fields = session_table.step_fields(path)
-    assert fields["read_spacing_um"] == 150.0 and fields["frames_minus"] == 17 and fields["cut_polarity"] == "-"
-    assert fields["median KLYS:LI11:11:PREQ"] == -20.0 and fields["median BLEN:LI11:359:BRAWBR"] == 4000.0
-    assert fields["median TORO:LI20:2040:TMITBR"] == 1.03e10 and fields["SIOC:SYS1:ML00:AO553"] == -1.49
-    # The halves split at 2.5 s; the dropped + frame at 3 s is left out
-    assert fields["offset_plus_first_um"] == pytest.approx(110.0) and fields["offset_plus_second_um"] is None
-    assert fields["offset_minus_first_um"] == pytest.approx(0.0)
-    assert fields["offset_minus_second_um"] == pytest.approx(50.0)
+    assert fields["read_time_fwhm_px"] == 40.0 and fields["kept"] == 3 and fields["frames"] == 4
+    assert fields["median ACCL:LI22:1:PDES"] == -37.2 and fields["median BLEN:LI24:886:BIMAXCUHBR"] == 3000.0
+    assert fields["median TORO:CLTH:108:TMIT"] == 1.05e9 and fields["FBCK:FB04:LG01:S5DES"] == 3300.0
+    # the halves split at 1.5 s; the rejected frame at 2 s is left out
+    assert fields["time_fwhm_first_px"] == pytest.approx(42.0) and fields["time_fwhm_second_px"] == pytest.approx(38.0)
     assert session_table.step_fields(tmp_path / "missing.json") == {}
 
 
-@needs_daq
+@needs_lcls
 def test_table_of_a_closed_loop_run(armed, monkeypatch):     # noqa: F811
-    """A run that stops with the budget used up: the episode's start, the run's start, five applied proposals each with
-    its ledger writes, the undecided sixth, and the stop with its reason, in time order; written as CSV."""
+    """A run that stops with the budget used up: the episode's start, the run's start, four applied proposals each with
+    its ledger writes, the undecided fifth, and the stop with its reason, in time order; written as CSV."""
     start(monkeypatch, *[fake() for _ in range(6)])
-    monkeypatch.setattr(advise.policy(), "act", lambda inputs: np.array([1.0, 1.0]))
-    advise.run(None, 1100.0)
+    monkeypatch.setattr(advise.policy(), "act", lambda inputs: np.array([0.0, 1.0, 0.0, 0.0, 0.0, 1.0]))
+    advise.run(None)
     day = advise._day()
     rows = session_table.table(day)
-    assert [r["event"] for r in rows] == ["goal", "run started"] + ["proposal"] * 6 + ["run stopped"]
-    proposals = rows[2:8]
-    assert [p["decision"] for p in proposals] == ["applied (unattended)"] * 5 + [None]
-    assert [p["writes"].count("done") for p in proposals] == [2, 2, 2, 2, 1, 0]
-    assert proposals[4]["applied_L1"] == 0.0 and proposals[4]["change_L2"] == proposals[4]["applied_L2"]
-    assert rows[-1]["detail"] == "the budget used up on both controls"
+    assert [r["event"] for r in rows] == ["goal", "run started"] + ["proposal"] * 5 + ["run stopped"]
+    proposals = rows[2:7]
+    assert [p["decision"] for p in proposals] == ["applied (unattended)"] * 4 + [None]
+    assert [p["writes"].count("done") for p in proposals] == [2, 2, 2, 2, 0]
+    assert proposals[3]["applied_L1S_A"] == 0.0 and proposals[3]["change_L2_P"] == proposals[3]["applied_L2_P"]
+    assert proposals[0]["time_fwhm_px"] == 40.0 and proposals[0]["goal_time_fwhm_px"] == pytest.approx(42.0)
+    assert rows[-1]["detail"] == "the budget used up on every knob"
     monkeypatch.setattr("sys.argv", ["session_table.py", str(day)])          # the command line writes the same rows
     session_table.main()
     with open(day / "table.csv") as f:
