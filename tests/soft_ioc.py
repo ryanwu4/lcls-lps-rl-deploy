@@ -1,102 +1,68 @@
-"""Channel Access server for the offline tests: serves DAQ frames as the DTOTR2 camera PV, the camera readbacks,
-the DAQ's TCAV amplitude and phase readbacks of each frame's shot, the L1 readbacks and phase setpoints and the
-bunch-length signals of each frame's shot (conftest.PER_SHOT), the other L1 and L2 PVs (conftest.constant_values),
-stand-ins for the drift, beam and slow PVs (conftest.DRIFT_STAND_IN, BEAM_STAND_IN, SLOW_STAND_IN) and the magnets
-(conftest.magnet_values).
+"""Channel Access server for the offline tests: serves real frames of the XTCAV screen (conftest.snapshots: the
+2026-03-23 shift's raw shots) under the camera's PV name, and with each frame the PV values the archive recorded with it
+and stand-ins for the rest (conftest.served): the RF setpoints and readbacks, the XTCAV, bunch-length, beam and slow PVs.
+The RF setpoints can be written (actuate.py's writes).
 
-    python tests/soft_ioc.py <DAQ h5 file> <first> <last>
+    python tests/soft_ioc.py
 
-Each line on stdin is a mode of conftest.MODES ("roi", "full", "srv01" or "step"). The IOC sets the camera
-readbacks to the mode's, publishes frame `first` with its own EPICS timestamp, prints "ready", waits 2 s for the
-test to subscribe, then publishes frames first+1 .. last-1 at 10 Hz and keeps the last one. In "step" mode it
-publishes every frame of the file instead, at the trained ROI.
-Each DAQ frame (TEST_15668's, at the trained ROI) sits at its ROI in a sensor of dark pixels, and the IOC
-serves the mode's ROI of that sensor: in "roi" mode, exactly the DAQ's raw arrays. Frames are served as the
-flat array the camera publishes, as 16-bit integers (the live type). Just before each frame, the IOC
-publishes the TCAV readbacks and the PER_SHOT PVs of its shot (conftest.tcav_readbacks, per_shot_values) with the
-frame's timestamp; a frame without a shot gets none. The other L1 and L2 PVs keep their value. The test sets the
-addresses and ports through the environment, all on 127.0.0.1.
+Each line on stdin is a mode: "replay" serves the frames as recorded, "nobeam" dark frames (the background), "edge"
+the frames moved so the beam touches the screen's left edge. The IOC publishes the first frame with its PVs, prints
+"ready", then publishes the others at 5 Hz, each with its own pulse ID (72 apart, as at 5 Hz) and its PVs with the same
+timestamp, and keeps the last; the setpoints are written with every frame, so they update while it publishes. The test
+sets the addresses and ports through the environment, all on 127.0.0.1.
 """
 import asyncio
 import sys
+import time
 
-import h5py
 import numpy as np
-from caproto import ChannelDouble, ChannelEnum, ChannelInteger, ChannelString, ChannelType
+from caproto import ChannelDouble, ChannelInteger, ChannelType
 from caproto.server import PVGroup, pvproperty, run
 
-from conftest import (BEAM_STAND_IN, DRIFT_STAND_IN, MODES, PER_SHOT, SLOW_STAND_IN, constant_values, magnet_values,
-                      per_shot_values, tcav_readbacks)
-from twobunch_deploy import pvs, screen
+from conftest import N_FRAMES, background, served, snapshots
+from twobunch_deploy import pvs
 
-path, first, last = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-with h5py.File(path) as f:
-    step_frames = f["entry/data/data"][:].astype("int16")              # (frames, SizeY, SizeX)
-    attrs = f["entry/instrument/NDAttributes"]
-    step_stamps = list(zip(attrs["NDArrayEpicsTSSec"][:].tolist(), attrs["NDArrayEpicsTSnSec"][:].tolist()))
-daq_frames, stamps = step_frames[first:last], step_stamps[first:last]
-tcav, per_shot = tcav_readbacks(), per_shot_values()
-phases = {**{name: ChannelDouble(value=0.0) for name in PER_SHOT},
-          **{name: ChannelDouble(value=value) for name, value in
-             {**constant_values(), **DRIFT_STAND_IN, **BEAM_STAND_IN, **SLOW_STAND_IN, **magnet_values()}.items()}}
-
-T = screen.TRAINED
-sensor = np.full((last - first, 964, 1292), 31, "int16")                  # 31: the live dark level
-sensor[:, T["MinY_RBV"]:T["MinY_RBV"] + T["SizeY_RBV"], T["MinX_RBV"]:T["MinX_RBV"] + T["SizeX_RBV"]] = daq_frames
+EPICS_EPOCH = 631152000
+recorded = snapshots(N_FRAMES)
+images = {"replay": [np.asarray(s[pvs.CAMERA], np.int16) for s in recorded]}
+images["nobeam"] = [np.round(background()).astype(np.int16).ravel()] * N_FRAMES
+images["edge"] = [np.roll(a.reshape(1024, 1024), -int(np.argmax(a.reshape(1024, 1024).sum(axis=0))), axis=1).ravel()
+                  for a in images["replay"]]
+values = [served(s) for s in recorded]
+INTEGERS = (pvs.CAMERA_COUNTER, *[name for name in pvs.CAMERA_SETTINGS if name.endswith("_RBV")])
+channels = {name: ChannelInteger(value=int(v)) if name in INTEGERS else ChannelDouble(value=v)
+            for name, v in values[0].items()}
 
 
-def frames(c):
-    """The camera ROI `c` of each sensor frame, flat as the camera publishes it."""
-    roi = sensor[:, c["MinY_RBV"]:c["MinY_RBV"] + c["SizeY_RBV"], c["MinX_RBV"]:c["MinX_RBV"] + c["SizeX_RBV"]]
-    return roi.reshape(len(roi), -1)
-
-
-def readback(key):
-    value = MODES["roi"][key]
-    if key.endswith("_ORIENT"):
-        return ChannelEnum(value=value, enum_strings=["Positive", "Negative"])
-    if key.startswith("Reverse"):
-        return ChannelEnum(value=value, enum_strings=["No", "Yes"])
-    if isinstance(value, str):
-        return ChannelString(value=value)
-    if isinstance(value, int):
-        return ChannelInteger(value=value)
-    return ChannelDouble(value=value)
-
-
-settings = {name: readback(name.rsplit(":", 1)[1]) for name in pvs.CAMERA_SETTINGS}
+def stamp(t: float, pulse_id: int) -> tuple[int, int]:
+    """An EPICS timestamp for POSIX time `t`, with `pulse_id` in the nanoseconds' low 17 bits."""
+    sec, ns = int(t), (int((t - int(t)) * 1e9) & ~0x1ffff) | pulse_id
+    if ns >= 1_000_000_000:
+        ns = ((999_999_999 & ~0x1ffff) - 0x20000) | pulse_id
+    return sec - EPICS_EPOCH, ns
 
 
 class Camera(PVGroup):
-    image = pvproperty(name=pvs.CAMERA, dtype=ChannelType.INT, value=frames(MODES["roi"])[0],
-                       max_length=1292 * 964, read_only=True)
-    amplitude = pvproperty(name=pvs.TCAV_AMPLITUDE, dtype=float, value=0.0, read_only=True)
-    phase = pvproperty(name=pvs.TCAV_PHASE, dtype=float, value=0.0, read_only=True)
+    image = pvproperty(name=pvs.CAMERA, dtype=ChannelType.INT, value=images["replay"][0], max_length=1024 * 1024,
+                       read_only=True)
 
-    async def publish(self, frame, stamp):
-        """The TCAV and L1 readbacks of the frame's shot, if it has one, then the frame, all with the frame's timestamp
-        ((EPICS seconds, nanoseconds): exact)."""
-        if (pulse_id := stamp[1] & 0x1ffff) in tcav:
-            await self.amplitude.write(tcav[pulse_id][0], timestamp=stamp)
-            await self.phase.write(tcav[pulse_id][1], timestamp=stamp)
-            for name, value in per_shot[pulse_id].items():
-                await phases[name].write(value, timestamp=stamp)
-        await self.image.write(frame, timestamp=stamp)
+    async def publish(self, k, mode, pulse_id):
+        """Frame `k`'s PVs, then the frame, all with one timestamp."""
+        ts = stamp(time.time(), pulse_id)
+        for name, value in values[k].items():
+            await channels[name].write(int(value) if name in INTEGERS else value, timestamp=ts)
+        await self.image.write(images[mode][k], timestamp=ts)
 
     @image.startup
     async def image(self, instance, async_lib):
+        pulse_id = 0
         while mode := (await asyncio.get_running_loop().run_in_executor(None, sys.stdin.readline)).strip():
-            camera = MODES[mode]
-            for name, channel in settings.items():
-                await channel.write(camera[name.rsplit(":", 1)[1]])
-            data, times = ((step_frames.reshape(len(step_frames), -1), step_stamps) if mode == "step"
-                           else (frames(camera), stamps))
-            await self.publish(data[0], times[0])
+            await self.publish(0, mode, pulse_id)
             print("ready", flush=True)
-            await async_lib.library.sleep(2)
-            for frame, stamp in zip(data[1:], times[1:]):
-                await self.publish(frame, stamp)
-                await async_lib.library.sleep(0.1)
+            for k in range(1, N_FRAMES):
+                await async_lib.library.sleep(0.2)
+                pulse_id = (pulse_id + 72) % 131040
+                await self.publish(k, mode, pulse_id)
 
 
-run({**Camera(prefix="").pvdb, **settings, **phases}, interfaces=["127.0.0.1"])
+run({**Camera(prefix="").pvdb, **channels}, interfaces=["127.0.0.1"])

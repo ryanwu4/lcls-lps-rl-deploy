@@ -1,272 +1,211 @@
-"""Background, noise processing, energy cut and band statistics.
+"""The reading against what the training data and Zihan's runs computed, on stored frames: the widths against lcls-mbrl's
+analysis/lcls_features.py (which built the training data), the crop against Zihan's handoff (lps_handoff/lps_data.py),
+his notebook and his processed crops, the reading against the evaluation table's mean of ln widths, and the widths and
+objectives against what his BO run recorded. They run only where lcls-mbrl's data are (conftest.py)."""
+import csv
+import random
 
-The synthetic tests run everywhere. The comparisons on DAQ frames with Yiheng Ye's DAQ classes and with
-twobunch-s2e-rl's online/features.py, and the session tests on the soft IOC, run only where those and the DAQ
-files are (conftest.py).
-"""
-import importlib.util
-import json
-import sys
-from pathlib import Path
-
-import h5py
 import numpy as np
 import pytest
+import yaml
 
-from conftest import (FEATURES, MODES, XTCAV, YIHENG, daq, needs_daq, needs_features, needs_yiheng, pil_crop,
-                      tcav_readbacks)
-from twobunch_deploy import acquire, screen, session, viz
+from pathlib import Path
 
+from conftest import (DUMP, FEATURES, HANDOFF, LCLS, NOTEBOOK, RAW, RUN, TABLE, background, functions, needs_lcls,
+                      needs_sources)
+from twobunch_deploy import bo, controller, pvs, screen
 
-def two_bands():
-    """A processed frame with a witness band (rows 40-59, columns 100-119, 400 counts in all) and a drive band
-    (rows 100-139, columns 200-239, 3200)."""
-    image = np.zeros((300, 450))
-    image[40:60, 100:120] = 1.0
-    image[100:140, 200:240] = 2.0
-    return image
-
-
-def test_process():
-    background = np.zeros((300, 450))
-    background[:184] = 31                       # the live dark level; the padding rows stay 0
-    crop = background.astype("int16")
-    crop[50:55, 100:105] = 500                  # beam: 469 after the background
-    crop[20, 20] = 4000                         # a hot pixel in the dark: the median around it is 0
-    crop[60:63, 200:203] = 1500                 # a 3 x 3 spot above HOT_PIXEL: each corner has 4 bright and 5
-                                                # dark neighbours, so its median is 0
-    crop[100, 300], crop[150, 300] = 1031, 1032     # 1000 stays, 1001 is a hot pixel
-    crop[170, 10], crop[170, 20] = 65, 66       # 34 is below the threshold, 35 isn't
-    expected = np.zeros((300, 450))
-    expected[50:55, 100:105] = 469
-    expected[60:63, 200:203] = [[0, 1469, 0], [1469, 1469, 1469], [0, 1469, 0]]
-    expected[100, 300] = 1000
-    expected[170, 20] = 35
-    assert np.array_equal(screen.process(crop, background), expected)
+S3DF = "/sdf/data/ad/ard/u/zihanzhu/exp/lcls_tuning/"         # the raw shots' prefix, here lcls-mbrl/data/raw
+FOLDERS = {"20251022_LPS_NC_HXR": "2025-10-22", "20260323_LPS_NC_HXR": "2026-03-23", "20250515_LPS_NC_HXR": "2025-05-15"}
+KEYS = {"x_fwhm": "time_fwhm_px", "x_rms": "time_rms_px", "x_w90": "time_w90_px", "x_mu": "time_centre_px",
+        "y_fwhm": "energy_fwhm_px", "y_rms": "energy_rms_px", "y_w90": "energy_w90_px", "y_mu": "energy_centre_px",
+        "img_sum": "sum", "img_max": "peak"}
 
 
-def test_pedestal():
-    crops = np.zeros((3, 300, 450), "int16")
-    crops[:, :184] = 31
-    crops[:, 50:60, 100:200] = 900              # beam on 1000 of the 82,800 pixels: the median is the dark level
-    background = screen.pedestal(crops)
-    assert (background[:184] == 31).all() and (background[184:] == 0).all()
+def features():
+    return functions(FEATURES, ["widths", "feats"],
+                     "import numpy as np\nfrom scipy.ndimage import gaussian_filter1d\nfrom scipy.signal import peak_widths")
 
 
-def test_x_positions():
-    x = screen.x_positions(30.5)
-    assert len(x) == 450 and x[:3] == pytest.approx([0, 30.5e-6, 61e-6])
+def notebook():
+    return functions(NOTEBOOK, ["crop_img_sc", "calculate_fwhm"],
+                     "import numpy as np, scipy, scipy.ndimage\nfrom scipy.ndimage import gaussian_filter1d\n"
+                     "from scipy.signal import find_peaks, peak_widths\norig_bins = 256")
 
 
-def test_valley_and_band_stats():
-    image, x = two_bands(), screen.x_positions(30.5)
-    valley = screen.valley(image.sum(axis=1))
-    low, high = sorted(valley.between)
-    assert 40 <= low < 60 and 100 <= high < 140 and 60 <= valley.cut < 100
-    stats = screen.band_stats(image, x, valley.cut)
-    offset = x[200:240].mean() - x[100:120].mean()
-    assert stats == pytest.approx({
-        "cut_row": valley.cut, "witness_low": True, "x_d": x[200:240].mean(), "x_w": x[100:120].mean(),
-        "var_d": x[200:240].var(), "frac_d": 3200 / 3600, "edge_frac": 0, "off_cut_hi": offset,
-        "off_cut_lo": offset})
-    # one band: no valley; a cut past every row: no witness band
-    assert screen.valley(image[80:].sum(axis=1)).cut is None
-    assert screen.band_stats(image, x, 299) is None
+def handoff():
+    return functions(HANDOFF, ["crop_img_sc"], "import numpy as np, scipy.ndimage\nRAW_SHAPE = (1024, 1024)\nCROP = 256")
 
 
-def test_valley_partner_is_the_other_bunch():
-    """A hump inside the drive band, 5-10% of the drive's prominence, on the witness side (12-03): the cut goes between
-    the drive and the witness, the most prominent peak on that side, not between the drive and the nearer hump."""
-    y = np.arange(300.0)
-    projection = (100 * np.exp(-0.5 * ((y - 80) / 5) ** 2) + 12 * np.exp(-0.5 * ((y - 100) / 3) ** 2)
-                  + 40 * np.exp(-0.5 * ((y - 126) / 3) ** 2))
-    valley = screen.valley(projection)
-    assert any(abs(peak - 100) <= 2 for peak in valley.peaks)          # the hump is a peak, and a candidate
-    assert abs(valley.between[0] - 80) <= 1 and abs(valley.between[1] - 126) <= 1
-    assert 104 < valley.cut < 122
+def table(shift: str) -> list[dict]:
+    """The shot table's rows of `shift` with a raw and a processed file here, with their local paths (CONTEXT_jessie.md
+    3.3: the S3DF prefixes map onto lcls-mbrl/data)."""
+    with open(TABLE) as f:
+        rows = [r for r in csv.DictReader(f) if r["shift"] == shift and r["raw_path"] and r["processed_path"]]
+    out = []
+    for r in rows:
+        raw = LCLS / "data/raw" / r["raw_path"].removeprefix(S3DF)
+        processed = LCLS / "data/processed" / Path(r["processed_path"]).parent.name / Path(r["processed_path"]).name
+        if processed.exists() and raw.exists():
+            out.append({**r, "raw": raw, "processed": processed})
+    return out
 
 
-def hump_frame():
-    """A processed frame like the streaked frames of 12-03: the drive (core at row 75) with its tail running down to row
-    106 and then along it, fading, so that the y projection has a hump at row 106, more prominent than the weak witness
-    at row 128, which is a region of its own 100 columns away. Returns the drive and the witness images."""
-    rows, columns = np.mgrid[0:300, 0:450].astype(float)
-    drive = 100 * np.exp(-0.5 * ((rows - 75) ** 2 + (columns - 250) ** 2) / 8 ** 2)
-    tail = [(row, 250.0) for row in np.arange(75, 106, 0.5)] + [(106.0, column) for column in np.arange(250, 190, -0.5)]
-    for k, (row, column) in enumerate(tail):
-        drive += (3 - 2 * k / len(tail)) * np.exp(-0.5 * ((rows - row) ** 2 + (columns - column) ** 2) / 3 ** 2)
-    witness = 25 * np.exp(-0.5 * ((rows - 128) / 3) ** 2 - 0.5 * ((columns - 150) / 6) ** 2)
-    return drive, witness
+def shots(shift: str, n: int, seed: int = 0) -> list[dict]:
+    """`n` of them at random."""
+    rows = table(shift)
+    assert len(rows) >= n, f"{len(rows)} shots of {shift} here"
+    return random.Random(seed).sample(rows, n)
 
 
-def test_regions_split_the_bunches():
-    """The hump is part of the drive's region and the witness a region of its own: the cut goes between the hump and
-    the witness, where valley() cuts between the drive's core and the hump (12-03)."""
-    drive, witness = hump_frame()
-    image, x = drive + witness, screen.x_positions(30.5)
-    assert screen.valley(image.sum(axis=1)).cut < 100                     # inside the drive
-    cut = screen.regions(image)
-    assert 106 < cut.between[0] < cut.cut < cut.between[1] == 128
-    assert screen.band_stats(image, x, cut.cut)["frac_d"] == pytest.approx(drive.sum() / image.sum(), abs=1e-3)
-    flipped = screen.regions(image[::-1])                                 # the witness at lower rows
-    assert flipped.between[0] == 299 - 128 and abs(flipped.cut - (299 - cut.cut)) <= 1
-    # no cut: one bunch; no beam; a witness merging with the drive above half its peak
-    rows, columns = np.mgrid[0:300, 0:450].astype(float)
-    drive = 100 * np.exp(-0.5 * ((rows - 75) / 10) ** 2 - 0.5 * ((columns - 250) / 8) ** 2)
-    assert screen.regions(drive).cut is None and screen.regions(np.zeros((300, 450))).cut is None
-    merged = drive + 40 * np.exp(-0.5 * ((rows - 92) / 4) ** 2 - 0.5 * ((columns - 250) / 8) ** 2)
-    assert screen.regions(merged).cut is None
+def shift_background(folder: str) -> np.ndarray:
+    return np.load(LCLS / "data/raw" / folder / "Data/lps/bkgrnd_img_avg.npy")
 
 
-def test_figures():
-    image, x = two_bands(), screen.x_positions(30.5)
-    valley = screen.valley(image.sum(axis=1))
-    assert len(viz.peek(image, image, valley, screen.band_stats(image, x, valley.cut), x).axes) == 3
-    assert len(viz.peek(image, image, screen.valley(image[80:].sum(axis=1)), None, x).axes) == 3
-    assert len(viz.background(image, image).axes) == 4          # two images, each with its colour bar
-    assert len(viz.background(screen.pedestal(image[None]), image).axes) == 4      # a constant background
+def image(path) -> np.ndarray:
+    return np.asarray(np.load(path, allow_pickle=True).item()[pvs.CAMERA])
 
 
-@needs_yiheng
-@pytest.mark.parametrize("run", ["TEST_15668", "E300_15673"])
-def test_process_equals_daq_classes(run):
-    """The DAQ classes' preprocessing with the deployed settings (no auto crop) on 12 frames of each run, with
-    the run's background: the same pixels. Also each column's x."""
-    if not (XTCAV / run / f"{run}.mat").exists():
-        pytest.skip(f"needs the DAQ run {XTCAV / run}")
-    sys.path[:0] = [str(YIHENG), str(YIHENG.parent / "XTCAV_analysis_script")]
-    import dataset
-    import xtcav
-    ds = dataset.DATASET(str(XTCAV), *run.split("_"))
-    roi = MODES["roi"]
-    # the DAQ stores the background transposed from the raw frames (dataset.getImageBackground)
-    background = screen.trained_frame(ds._data["backgrounds"]["DTOTR2"].T.ravel(), roi).astype(float)
-    cam = ds.images["DTOTR2"]
-    hot = 0
-    for ind in np.linspace(0, ds.N - 1, 12).astype(int):
-        img = xtcav.preprocess_shot(ds, "DTOTR2", ind, hand_crop=screen.HAND_CROP, auto_crop=None,
-                                    subtract_background=True, hot_pix_threshold=screen.HOT_PIXEL,
-                                    noise_threshold=screen.THRESHOLD, median_filter=3)
-        pid = cam["pid"][cam["common_index"][ind] - 1]
-        with h5py.File(XTCAV / run / "images/DTOTR2" / img.filename) as f:
-            [k] = np.flatnonzero(f["entry/instrument/NDAttributes/NDArrayUniqueId"][:] == pid)
-            crop = screen.trained_frame(f["entry/data/data"][k].ravel(), roi)
-        assert np.array_equal(screen.process(crop, background), img.data)
-        hot += np.sum(crop - background > screen.HOT_PIXEL)
-    assert hot > 0                                  # the hot-pixel step was tested
-    assert np.allclose(screen.x_positions(ds.metadata["DTOTR2"]["RESOLUTION"]), 1e-3 * img.x, rtol=1e-12, atol=0)
+@needs_lcls
+@needs_sources
+def test_widths_are_lcls_features():
+    """Every width of every crop, as lcls_features.feats reads the same processed file, in all four folders."""
+    feats = features()["feats"]
+    for folder in ("train_dir", "test_dir", "new_train_dir", "new_test_dir"):
+        for path in sorted((LCLS / "data/processed" / folder).glob("*.npy"))[:15]:
+            expected = feats(str(path))
+            got = screen.shot_widths(np.load(path))
+            assert {KEYS[k]: v for k, v in expected.items()} == pytest.approx(
+                {KEYS[k]: got[KEYS[k]] for k in expected}, rel=0, abs=0, nan_ok=True)
 
 
-@needs_features
-@pytest.mark.parametrize("run", ["TEST_15668", "E300_15673"])
-def test_band_stats_equal_features(run):
-    """valley and band_stats against online/features.py on every 10th frame of each run, processed with the
-    step's pedestal: the same cut and the same numbers, with the frame's own cut and with the cut 7 rows off. The cut
-    differs only where valley() picks another partner peak (12-03), in frames with three or more peaks: 15% of these
-    frames (all tags) in E300_15673, whose step cuts it moves on 2 of the 24 valid steps, by 1 and 3 rows."""
-    files = sorted((XTCAV / run / "images/DTOTR2").glob("*.h5"))
-    if not files:
-        pytest.skip(f"needs the DAQ run {XTCAV / run}")
-    spec = importlib.util.spec_from_file_location("features", FEATURES)
-    features = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(features)
-    x = screen.x_positions(30.5)
-    found = differ = 0
-    for path in files:
-        with h5py.File(path) as f:
-            crops = np.stack([screen.trained_frame(r.ravel(), MODES["roi"]) for r in f["entry/data/data"][::10]])
-        background = screen.pedestal(crops)
-        for crop in crops:
-            processed = screen.process(crop, background)
-            cut, _ = features.valley_threshold(processed.sum(axis=1))
-            ours = screen.valley(processed.sum(axis=1))
-            if ours.cut != cut:
-                differ += 1
-                assert cut is not None and ours.cut is not None and len(ours.peaks) >= 3
-            if cut is None:
-                continue
-            found += 1
-            for c in (cut, cut - 7, cut + 7):
-                ours, theirs = screen.band_stats(processed, x, c), features.band_stats(processed, x, cut_row=c)
-                assert (ours is None) == (theirs is None)
-                if ours is not None:
-                    np.testing.assert_equal({k: ours[k] for k in theirs}, theirs)
-    assert found > 100
-    assert differ <= 0.2 * found
+@needs_lcls
+@needs_sources
+@pytest.mark.parametrize("folder", list(FOLDERS))
+def test_crop_is_zihans(folder):
+    """The crop equals his handoff's crop_img_sc and his notebook's on raw shots of three shifts, the beam on an edge
+    among them: the same image, centre and edge flag."""
+    bg = shift_background(folder)
+    theirs = {"handoff": handoff()["crop_img_sc"], "notebook": notebook()["crop_img_sc"]}
+    for row in shots(FOLDERS[folder], 8):
+        data = image(row["raw"])
+        mine = screen.crop(data, bg)
+        for name, crop_img_sc in theirs.items():
+            cut, x, y, err = crop_img_sc(data, bg) if name == "handoff" else crop_img_sc(data.copy(), bg)
+            assert (x, y, err) == (mine.x, mine.y, bool(mine.edges) or mine.image is None), name
+            assert np.array_equal(cut, mine.image), name
 
 
-@needs_daq
-def test_backgrounds(replay, tmp_path, monkeypatch):
-    monkeypatch.setattr(session, "DATA", tmp_path)
-    data, frame_ids = daq()
-    crops = np.stack([pil_crop(frame) for frame in data])
-    replay("srv01")
-    taken = session.take_background(seconds=6)
-    assert np.array_equal(taken.image, crops.mean(axis=0))
-    assert taken.record["camera"] == MODES["srv01"] and taken.record["frames"] == 30
-    assert taken.record["frame_max"] == [int(c.max()) for c in crops]
-    saved = np.load(taken.path)
-    assert np.array_equal(saved["crops"], crops) and saved["pulse_id"].tolist() == frame_ids
-    assert Path(taken.path).with_suffix(".png").stat().st_size > 0
-    loaded = session.load_background(taken.path)
-    assert np.array_equal(loaded.image, taken.image) and loaded.record == taken.record and loaded.path == taken.path
-
-    replay("full")
-    pedestal = session.pedestal(seconds=6)
-    dark = np.median(crops[:, :184])
-    assert (pedestal.image[:184] == dark).all() and (pedestal.image[184:] == 0).all()
-    assert pedestal.record["fraction_above_threshold"] == np.mean(crops[:, :184] - dark >= 35)
+@needs_lcls
+@needs_sources
+@pytest.mark.parametrize("folder", ["20251022_LPS_NC_HXR", "20260323_LPS_NC_HXR"])
+def test_crop_reproduces_the_processed_crops(folder):
+    """On the two shifts whose processed crops the frozen crop rebuilt (2025-10-22, 2026-03-23), the crop of a raw
+    shot with the shift's background is its processed crop (to float rounding), and its widths the processed crop's."""
+    bg = shift_background(folder)
+    for row in shots(FOLDERS[folder], 10, seed=1):
+        processed = np.load(row["processed"])
+        mine = screen.crop(image(row["raw"]), bg).image
+        np.testing.assert_allclose(mine, processed, rtol=0, atol=1e-9)
+        a, b = screen.shot_widths(mine), screen.shot_widths(processed)
+        assert a == pytest.approx(b, rel=1e-9, nan_ok=True)
 
 
-@needs_daq
-def test_peek(replay, tmp_path, monkeypatch):
-    monkeypatch.setattr(session, "DATA", tmp_path)
-    data, frame_ids = daq()
-    background = session.Background(screen.pedestal(np.stack([pil_crop(frame) for frame in data])), "pedestal", {})
-    replay("srv01")
-    summary = session.peek(background, seconds=5)      # ends on frames tagged neither, starts on -
-    assert summary["frames"] > 1 and summary["pulse_id"] != frame_ids[0]      # the newest frame, not the first
-    # its TCAV readbacks, and its tag among the frames captured
-    readbacks = tcav_readbacks()
-    newest = frame_ids.index(summary["pulse_id"])
-    captured = frame_ids[newest - summary["frames"] + 1:newest + 1]
-    tags = acquire.tag(*np.array([readbacks[p] for p in captured]).T)
-    assert summary["tcav"] == {"tag": tags[-1], "amplitude": readbacks[summary["pulse_id"]][0],
-                               "phase": readbacks[summary["pulse_id"]][1]}
-    processed = screen.process(pil_crop(data[frame_ids.index(summary["pulse_id"])]), background.image)
-    cut = screen.regions(processed).cut
-    assert summary["band_stats"] == (None if cut is None else screen.band_stats(processed, screen.x_positions(30.5), cut))
-    [record] = tmp_path.glob("*_S3/peek_*.json")
-    assert json.loads(record.read_text()) == summary
-    assert record.with_suffix(".png").stat().st_size > 0
+@needs_lcls
+@needs_sources
+def test_fwhm_is_the_notebooks_on_its_live_frames():
+    """His live objective frame is the crop min-max normalised (get_img_and_proc) and its FWHMs calculate_fwhm's. The
+    normalisation is a pure rescale (the crop is clipped at 0), so the widths are the crop's; calculate_fwhm takes the
+    highest interior peak where widths() takes the highest point, the same on every frame of the run."""
+    calculate_fwhm = notebook()["calculate_fwhm"]
+    bg = background()
+    for path in sorted(RUN.glob("*_[1-5]_data.npy"))[:40]:
+        c = screen.crop(image(path), bg).image
+        if c is None:
+            continue
+        live = (c - c.min()) / (c.max() - c.min() + 1e-8)
+        mine = screen.shot_widths(c)
+        assert calculate_fwhm(live.sum(axis=0)) == pytest.approx(mine["time_fwhm_px"], rel=1e-6)
+        assert calculate_fwhm(live.sum(axis=1)) == pytest.approx(mine["energy_fwhm_px"], rel=1e-6)
 
 
-@needs_daq
-def test_processing_test(replay, tmp_path, monkeypatch):
-    monkeypatch.setattr(session, "DATA", tmp_path)
-    data, frame_ids = daq()
-    crops = np.stack([pil_crop(frame) for frame in data])
-    backgrounds = [session.Background(screen.pedestal(crops), "pedestal", {}),
-                   session.Background(np.zeros((300, 450)), "zeros", {}),
-                   session.Background(np.full((300, 450), 5000.0), "above every pixel: no cut", {})]
-    replay("full")
-    summary = session.processing_test(backgrounds, seconds=6)
-    assert summary["frames"] == 30 and summary["camera"] == MODES["full"]
-    x = screen.x_positions(30.5)
-    for background, got in zip(backgrounds, summary["backgrounds"]):
-        processed = [screen.process(c, background.image) for c in crops]
-        cuts = [screen.regions(p).cut for p in processed]
-        stats = [screen.band_stats(p, x, c) for p, c in zip(processed, cuts) if c is not None]
-        assert got["background"] == background.path and got["cut_found"] == len(stats) / 30
-        assert got["intensity_median"] == np.median([p.sum() for p in processed])
-        if stats:
-            assert got["median"]["x_d - x_w"] == np.median([s["x_d"] - s["x_w"] for s in stats])
-            assert got["median"]["frac_d"] == np.median([s["frac_d"] for s in stats])
-        else:
-            assert got["median"] == {}
-        assert 0 < got["processing_s"]["median"] <= got["processing_s"]["max"]
-    assert [got["cut_found"] > 0 for got in summary["backgrounds"]] == [True, True, False]
-    [record] = tmp_path.glob("*_S3/processing_test_*.json")
-    assert json.loads(record.read_text()) == summary
-    saved = np.load(record.with_suffix(".npz"))
-    assert np.array_equal(saved["crops"], crops) and saved["pulse_id"].tolist() == frame_ids
+@needs_lcls
+def test_objectives_are_his_recorded_ones():
+    """On each of his run's 33 stored objective frames (_data_for_opt.npy, the min-max normalised crop his evaluation
+    read): the time and energy FWHMs are the x_fwhm and y_fwhm his Xopt dump recorded, and bo.objective's mse_fwhm, with
+    the goal's FWHMs those of his target (target1.npy, cropped with the shift's background), is his mse_fwhm. His mse_img
+    (1000 x the pixel MSE to the normalised target) reproduces too, though bo.py doesn't take it."""
+    data = yaml.safe_load(DUMP.read_text())["data"]
+    rows = sorted(data["x_fwhm"], key=int)[::4]                     # his dump has 4 rows per evaluation
+    recorded = {k: [float(data[k][r]) for r in rows] for k in ("x_fwhm", "y_fwhm", "mse_fwhm", "mse_img")}
+    frames = sorted(RUN.glob("*_data_for_opt.npy"))
+    assert len(frames) == len(rows) == 33
+    target = screen.crop(np.load(RAW / "target1.npy").ravel(), background()).image
+    target = (target - target.min()) / (target.max() - target.min() + 1e-8)
+    goal = {"time_fwhm_px": screen.shot_widths(target)["time_fwhm_px"],
+            "energy_fwhm_px": screen.shot_widths(target)["energy_fwhm_px"]}
+    for i, path in enumerate(frames):
+        frame = np.load(path)
+        w = screen.shot_widths(frame)
+        assert w["time_fwhm_px"] == pytest.approx(recorded["x_fwhm"][i], rel=1e-9)
+        assert w["energy_fwhm_px"] == pytest.approx(recorded["y_fwhm"][i], rel=1e-9)
+        assert bo.objective("x_fwhm", w, goal, []) == w["time_fwhm_px"]
+        # his evaluation cast the target crop to float32 before normalising it: its FWHMs differ from ours by ~1e-6
+        assert bo.objective("mse_fwhm", w, goal, []) == pytest.approx(recorded["mse_fwhm"][i], rel=1e-5)
+        assert 1000 * np.mean((frame - target) ** 2) == pytest.approx(recorded["mse_img"][i], rel=1e-6)
+
+
+@needs_lcls
+@needs_sources
+def test_reading_is_the_evaluation_mean_of_ln_widths():
+    """A step of an evaluation's five raw shots reads, per width, the exponential of the mean of the ln widths that
+    lcls_features gives its processed crops: the evaluation table the policy trained on (analysis/critic/a1_structure.py:
+    mean of np.log over an evaluation's shots)."""
+    feats = features()["feats"]
+    evaluations = {}
+    for r in table("2026-03-23"):
+        evaluations.setdefault(r["timestamp"], []).append(r)
+    done = 0
+    for _, group in sorted(evaluations.items()):
+        read = screen.read_step([image(r["raw"]) for r in group], background(), 5)
+        if len(group) != 5 or len(read.kept) != 5:
+            continue
+        expected = [feats(str(r["processed"])) for r in group]
+        for key, mine in KEYS.items():
+            if mine in controller.READING:
+                np.testing.assert_allclose(np.log(read.reading[mine]), np.mean(np.log([e[key] for e in expected])),
+                                           rtol=0, atol=1e-9)
+        done += 1
+        if done == 6:
+            break
+    assert done == 6
+
+
+def test_shot_cuts_and_checks(monkeypatch):
+    """Each shot's cuts in order (no beam, edge, peak, sum, widths), and the step's checks: kept shots, and in at most
+    half the frames read, no beam, the beam on an edge, a width at the training cut."""
+    bg = np.zeros(screen.SHAPE)
+    y, x = np.mgrid[:1024, :1024]
+
+    def beam(cx=500, cy=500, sx=20, sy=10, peak=2000.0):
+        return (peak * np.exp(-0.5 * (((x - cx) / sx) ** 2 + ((y - cy) / sy) ** 2))).astype(np.int16).ravel()
+
+    good, dark = beam(), np.zeros(1024 * 1024, np.int16)
+    cases = {"good": good, "no beam": dark, "edge": beam(cx=2), "peak": beam(peak=300.0), "sum": beam(sx=200, sy=200),
+             "size": np.zeros(100, np.int16)}
+    got = {name: screen.shot(data, bg)["rejected"] for name, data in cases.items()}
+    assert got == {"good": None, "no beam": "no beam", "edge": "edge", "peak": "peak", "sum": "sum", "size": "no beam"}
+    monkeypatch.setattr(screen, "WIDTH_CUT", {"time_fwhm_px": 60.0})   # the smoothing keeps a FWHM above 4.7 px
+    assert screen.shot(good, bg)["rejected"] == "widths"
+    monkeypatch.undo()
+    w = screen.shot(good, bg)["widths"]
+    assert w["time_rms_px"] == pytest.approx(20, rel=0.01) and w["energy_rms_px"] == pytest.approx(10, rel=0.01)
+    assert w["time_fwhm_px"] == pytest.approx(2.3548 * np.hypot(20, 2), rel=0.01)          # the 2 px smoothing
+    read = screen.read_step([good] * 5 + [cases["edge"]] * 4, bg, 5)
+    assert all(read.checks.values()) and read.kept == [0, 1, 2, 3, 4]
+    assert read.reading["time_rms_px"] == pytest.approx(w["time_rms_px"])
+    read = screen.read_step([good] * 2 + [cases["edge"]] * 3, bg, 5)
+    assert [k for k, ok in read.checks.items() if not ok] == ["5 shots kept", "beam off the screen edges in most frames"]
+    read = screen.read_step([dark] * 6, bg, 5)
+    assert [k for k, ok in read.checks.items() if not ok] == ["5 shots kept", "beam: peak >= 400 in most frames"]
+    assert read.reading is None and read.median is None
