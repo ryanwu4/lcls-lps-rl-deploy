@@ -109,7 +109,7 @@ def test_closed_loop_writes_what_the_ledger_says(machine):
     for _ in range(3):
         advise.step(background)
     advise.record_goal("sim")
-    actuate.arm("test", advise.kinds(), step_scale={k: 0.5 for k in advise.kinds()})
+    actuate.arm("test", step_scale={k: 0.5 for k in advise.kinds()}, kinds=advise.kinds())
     advise.use_goal("sim")
     assert advise.run(background, schedule=[("sim", 2)]) == "the end of the schedule"
     time.sleep(0.5)
