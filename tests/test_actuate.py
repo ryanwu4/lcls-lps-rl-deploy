@@ -86,6 +86,13 @@ def test_moves(armed):
 
 
 @needs_lcls
+def test_budget_is_arms_second_argument_as_at_facet(fresh):
+    """arm(name, budget): FACET's order, the kinds last (by keyword)."""
+    first = actuate.arm("test", {"L1S_P": 0.5})
+    assert first["kinds"] == list(pvs.WRITE) and first["write"]["L1S_P"]["budget"] == 0.5
+
+
+@needs_lcls
 def test_a_phases_only_session(fresh):
     """Armed with the three phases (a phases-only policy's kinds): only their setpoints are read, checked quiet and
     ledgered; an amplitude move is refused; undo_all() reverses the phases."""

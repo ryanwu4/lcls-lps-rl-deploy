@@ -47,11 +47,11 @@ def lock_path() -> Path:
     return session.DATA / "armed.lock"
 
 
-def arm(name: str, kinds: list | None = None, budget: dict | None = None, step_scale: dict | None = None,
-        external: list | None = None) -> dict:
-    """Arm this process to write `kinds` (default all of pvs.WRITE's), as `name`, with the session's `budget` (net move
-    per kind, in its unit; default pvs.WRITE's) and `step_scale` (per kind, within pvs.STEP_SCALE; default 1): the
-    largest write is pvs.WRITE's step times it. Take the lock, check that no feedback writes the kinds' setpoints (no
+def arm(name: str, budget: dict | None = None, step_scale: dict | None = None, external: list | None = None,
+        kinds: list | None = None) -> dict:
+    """Arm this process to write `kinds` (default all of pvs.WRITE's; the console passes the policy's), as `name`, with
+    the session's `budget` (net move per kind, in its unit; default pvs.WRITE's) and `step_scale` (per kind, within
+    pvs.STEP_SCALE; default 1): the largest write is pvs.WRITE's step times it. FACET's order, `kinds` last. Take the lock, check that no feedback writes the kinds' setpoints (no
     update in QUIET_S), read the starting setpoints and open a ledger with them and the session's limits as its first
     line, which is returned.
 

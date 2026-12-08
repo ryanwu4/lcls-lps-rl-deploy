@@ -75,8 +75,8 @@ In `console.ipynb`: your name and the settings in section 1; the block, holds an
 | `session.status()` | Today's records (since midnight), read from disk: how many steps, how many valid, the latest reading. Works after a kernel restart |
 | `session.peek(background)` | The newest camera frame through the processing, with its crop and widths: is the beam on the screen and off its edges? Moves nothing |
 | `advise._readings[-1]["reading"].show()` | The last step's figure (also saved next to its record) |
-| `actuate.arm(NAME, KINDS, budget=BUDGET, ...)` | Lets this kernel write the policy's knobs, at the default budget. Records the setpoints now (the arm point). Refuses if this or another kernel is armed, or if something is writing a setpoint. Moves nothing |
-| `actuate.arm(NAME, KINDS, budget=HOLD_BUDGET, ...)` | The same, for holds: the largest budget the policy trained with |
+| `actuate.arm(NAME, budget=BUDGET, ..., kinds=KINDS)` | Lets this kernel write the policy's knobs, at the default budget. Records the setpoints now (the arm point). Refuses if this or another kernel is armed, or if something is writing a setpoint. Moves nothing |
+| `actuate.arm(NAME, budget=HOLD_BUDGET, ..., kinds=KINDS)` | The same, for holds: the largest budget the policy trained with |
 | `actuate.state()` | Armed or not and by whom, the net move per knob since arming, the ledger file, and any write that started but didn't finish. Disarmed, only whether a lock is held |
 | `actuate.undo_all()` | Reverses this session's writes, newest first, back to the arm point; still armed afterwards. Writes already undone are skipped, so running it again is safe. It disarms instead, undoing nothing more, if a setpoint no longer reads what we wrote (`can't be undone`). `actuate.undo_all(dead["ledger"])` reverses a dead kernel's session, from its ledger file |
 | `actuate.disarm()` | Stops this kernel writing and frees the lock for another. Moves nothing: the setpoints stay where they are |
