@@ -128,6 +128,20 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 - `console.ipynb`: FACET's sections 1–11 in the same order, with the LCLS settings (`advise.POLICY`, `KINDS`, `SHOTS`, the budgets per knob, the amplitudes' step setting 0.5), the LCLS checklists (feedbacks, 120 Hz, the XTCAV name, MPS, the stand-in policy), BO in place of ES.
 - `monitor.ipynb`, `commissioning.ipynb` (one section per stage, with the archive's values as pass values), `docs/shift_crew.md` (MBRL, BO, no action; an MPS trip), `docs/next_controller_handshake.md` (the LCLS manifest and the runner's assumptions), `README.md`.
 
+## The flight sim (branch `lcls-flight-sim`)
+
+As FACET's `flight-sim`, a branch of `lcls` that adds only `sim/` (and the README's line for it): its first commit is FACET's `sim/` verbatim and the port is on top, so `git diff facet/flight-sim lcls-flight-sim -- sim/` shows the sim's changes.
+
+| Change | Reason | Source |
+|---|---|---|
+| The beam is a placeholder linear plant per training day (`sim/plant.json`: lcls-mbrl's shrunk per-shift slopes `a8b_slopes.npz`, the day's median knobs and ln widths), behind one call (`model.Beam(plant=...)`: the knobs' changes in, four widths out); FACET's beam map of its surrogate goes | no LCLS surrogate yet; the training env's `LinearPlant` | training, choice |
+| The camera draws a 1024 × 1024 frame whose crop reads the plant's widths back within about 5–10 % (two-Gaussian profiles per axis from a table; the archive's single-shot jitter) | the reading must be exercised as on the machine | choice |
+| The PVs start at the medians of Zihan's 2026-03-23 snapshots (`sim/pv_values.json`); the XTCAV's DMP0 and notebook names aren't served | as that day read them | Zihan |
+| Frames 5 a second of wall time; `speed` scales only the drift | single reads at 1 s don't need more, and a 1024² frame costs CPU | choice |
+| Faults: low charge, beam trip, beam on the edge, XTCAV off, camera stopped, stuck or slow setpoints, an MPS trip on a large amplitude write, a dead PV; ops: the bunch-length feedbacks, beam, XTCAV, moves, ramps, jumps, drift | the LCLS hazards (MPS on amplitude steps, the XTCAV's cooling faults) | LCLS |
+| Its own ports (CA 5184, PVA 5195/5196), control PV (`LPSSIM:CTRL`) and kernel (*LPS flight sim*); `attach()` refuses on lcls-srv01 | the FACET sim may run on the same host | choice |
+| Dropped from FACET's sim: the TCAV toggler and its faults, the multiknob service and its faults, the SLC gateway faults, the movers, the klystron trip, the machine states, the mismatch's rotation (a per-knob gain stays); the guided notebook trimmed to Parts 1–5 and the LCLS faults | FACET-only, or not needed for the first LCLS practice | — |
+
 ## Taken from Zihan's notebook, and not
 
 Taken:
