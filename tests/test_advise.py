@@ -511,3 +511,14 @@ def test_pre_shift_record(replay, monkeypatch, capsys):
     out = capsys.readouterr().out
     [saved] = advise._day().glob("session_*.json")
     assert json.loads(saved.read_text())["entered"] == entered and "OUTSIDE" in out and "smoke-test export" in out
+
+
+def test_a_reading_outside_the_trained_window_is_a_beam_state_hold(monkeypatch):
+    m = dict(advise.policy().manifest)
+    m["envelope"] = {**m.get("envelope", {}), "window_px": {"time_fwhm_px": [3.0, 200.0], "energy_fwhm_px": [3.0, 200.0],
+                                                            "time_rms_px": [3.0, 120.0], "energy_rms_px": [3.0, 120.0]}}
+    monkeypatch.setattr(advise.policy(), "manifest", m)
+    inside, outside = fake(150.0), fake(250.0)
+    assert advise.checks(inside)[advise.TRAINED_WINDOW] and advise.values(inside) is not None
+    assert not advise.checks(outside)[advise.TRAINED_WINDOW] and advise.values(outside) is None
+    assert advise.TRAINED_WINDOW.startswith(advise.BEAM_STATE)

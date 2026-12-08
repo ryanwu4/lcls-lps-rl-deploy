@@ -48,7 +48,8 @@ EXPIRE_S = 60.0         # a proposal can be applied for this long after it is ma
 KINDS = {"l1s_amp_mev": "L1S_A", "l1s_phase_deg": "L1S_P", "l1x_amp_mev": "L1X_A", "l1x_phase_deg": "L1X_P",
          "l2_amp_mev": "L2_A", "l2_phase_deg": "L2_P"}
 ALERT_HOLDS = 3         # holds in a row with a beam-state fault before the alert
-BEAM_STATE = ("beam off the screen edges", "widths above the training cut")   # checks that say the beam itself is
+TRAINED_WINDOW = "widths inside the policy's trained window"
+BEAM_STATE = ("beam off the screen edges", "widths above the training cut", TRAINED_WINDOW)   # checks that say the beam itself is
                         # unreadable, in a way our moves can cause; the others (shots kept, beam, XTCAV) are
                         # acquisition faults. A hold is a beam-state hold only if the step had its beam (its beam check
                         # passed): with no beam the others fail too, and a beam trip isn't our moves.
@@ -146,8 +147,13 @@ def step(background, shots: int = session.SHOTS) -> session.Reading:
 
 
 def checks(reading: session.Reading) -> dict:
-    """The reading's checks (session.step's)."""
-    return dict(reading.record["checks"])
+    """The reading's checks (session.step's), and, when the policy's envelope gives one, its widths inside the window the
+    policy was trained on (window_px: {width: [lo, hi]} px); the training env held a step outside it."""
+    c = dict(reading.record["checks"])
+    window = policy().manifest.get("envelope", {}).get("window_px")
+    if window and reading.record.get("reading"):
+        c[TRAINED_WINDOW] = all(lo <= reading.record["reading"][k] <= hi for k, (lo, hi) in window.items())
+    return c
 
 
 def values(reading: session.Reading) -> dict | None:

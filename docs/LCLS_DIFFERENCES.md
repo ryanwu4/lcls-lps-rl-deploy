@@ -208,3 +208,4 @@ Not taken, and why:
 ## Decisions recorded
 - 12-08, Ryan: the peak cut stays at 400, the training data's cut (open question 1).
 - 12-08, Ryan: the package is `lcls_lps_deploy` (pixi project `lcls-lps-deploy`); every `twobunch_deploy` import and call is renamed (open question 13). This is the one deliberate naming difference from FACET.
+- 12-08 (review): a reading whose widths leave the policy's trained window (its manifest's `envelope.window_px`) is a beam-state hold (`advise.TRAINED_WINDOW`), as the training env holds such a step; with no window in the manifest nothing changes. FACET has no equivalent (its readings had no upper width limit to train against).
