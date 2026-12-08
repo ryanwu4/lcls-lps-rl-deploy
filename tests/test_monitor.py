@@ -75,6 +75,17 @@ def test_trials_scores_and_figures(monkeypatch, capsys):
     assert monitor.save_finished() == [] and (written[0].parent / "trials.csv").exists()
 
 
+def test_trials_read_their_own_goals(monkeypatch):
+    """A trial's goals and knobs come from its episode log, not from the policy this kernel would load (the monitor runs
+    in its own kernel, with the module's default policy)."""
+    block(monkeypatch)
+    first = json.loads(open(monitor.trials()[0]["episode_log"]).readline())
+    assert first["goals"] == advise.policy().manifest["goals"] and first["kinds"] == advise.kinds()
+    monkeypatch.setattr(monitor, "_goals", lambda: [{"key": "time_rms_px", "transform": "log10", "scale": 1.0}])
+    t = monitor.trials()[0]
+    assert t["goals"] == first["goals"] and "time_fwhm_px_pct" in monitor.score(t)
+
+
 def test_trials_after_midnight(monkeypatch):
     """A kernel keeps its first day's plan log, so trials after midnight are logged in the day before's folder: they
     are found. By default only the last WINDOW_HOURS' trials are listed, and a logged trial older than that is not

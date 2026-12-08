@@ -221,7 +221,8 @@ def use_goal(name: str, controller: str = "mbrl") -> dict:
         print(f"policy {POLICY}: {STAND_IN[POLICY]}")
     print(f"goal {name}, recorded {goal['time']}: "
           + ", ".join(f"{g['key']} {goal[g['key']]:.1f}" for g in policy().manifest["goals"]))
-    return _log({"goal": name, "goal_record": goal, "kinds": kinds(), "step_scale": scale, "controller": controller,
+    return _log({"goal": name, "goal_record": goal, "kinds": kinds(), "goals": policy().manifest["goals"],
+                 "step_scale": scale, "controller": controller,
                  **_proposer_record(chosen), "code_sha256": session.code_sha256(), "reading": latest["reading"].path})
 
 
