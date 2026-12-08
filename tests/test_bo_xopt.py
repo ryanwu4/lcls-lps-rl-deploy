@@ -99,7 +99,9 @@ def test_candidates_are_his_notebooks(rows, seed):
 @needs_dump
 def test_candidates_come_close_to_his_recorded_ones():
     """The closest thing to his history: from his first 12, 24 and 36 rows, the best of 4 torch seeds puts our candidate
-    within 5 % of the box (in every variable) of the one his run went to next. Not exact (the module's docstring)."""
+    within 5 % of the box (in every variable) of the one his run went to next. Not exact (the module's docstring), and
+    it depends on the torch and botorch versions and the thread count: a failure in another environment (the ACR one)
+    is a different optimiser path, not a change in bo.py, as long as test_candidates_are_his_notebooks passes."""
     vocs, _, data = dump()
     names, box = list(vocs["variables"]), np.array([b[1] - b[0] for b in vocs["variables"].values()])
     for rows in (12, 24, 36):

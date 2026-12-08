@@ -30,7 +30,7 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 
 | Change | Reason | Source |
 |---|---|---|
-| `frames(n, every_s, accept)` reads the screen one frame at a time (a get per frame, with its own timestamp and pulse ID), leaving out a read with the last one's timestamp, until `n` frames pass `accept`, or after 3 n reads; FACET's `frames(seconds)` monitored every frame | a frame is 2 MB at up to 120 Hz: a monitor would carry ~250 MB/s, and FACET's leaked monitor killed two kernels at 25 MB/s (12-03); Zihan's notebook reads single frames with a delay | LCLS, Zihan |
+| `frames(n, every_s, accept)` reads the screen one frame at a time (a get per frame, with its own timestamp and pulse ID), leaving out a read with the last one's timestamp and data, until `n` frames pass `accept`, or after 3 n reads; FACET's `frames(seconds)` monitored every frame. The data as well as the timestamp, because this camera's timestamps aren't checked yet (`capture_test()` records whether they advance) | a frame is 2 MB at up to 120 Hz: a monitor would carry ~250 MB/s, and FACET's leaked monitor killed two kernels at 25 MB/s (12-03); Zihan's notebook reads single frames with a delay | LCLS, Zihan |
 | `camera_settings()` reads no enums | the LCLS camera settings are numbers | LCLS |
 
 ## `acquire.py`
@@ -46,7 +46,7 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 |---|---|---|
 | `crop()` is Zihan's `crop_img_sc` (background, minus the top 10 rows' mean, clipped at 0; the beam's centre of mass above 10 × the raw top rows' mean; 256 × 256 about it; the edge flag) | the crop the training data were made with; it rebuilds the processed crops of 2025-03-05, 2025-10-22 and 2026-03-23 exactly (40 of 40 each), and those of 2024-12-04, 2025-04-23 and 2025-05-15 to a median 0.1–0.2 % in the four widths (at most 1–16 %): older builds | Zihan, training |
 | `widths()` is `lcls_features.widths()`: the FWHM of the projection smoothed by a 2 px Gaussian at half its highest point, the rms and the 90 % core width of the projection clipped at 0 | the estimator that built the training data | training |
-| Each shot is kept only if it passes, in order: a beam to centre on, no screen edge touched, peak ≥ 400, 1e5 < sum < 1e7, time FWHM > 2 px and energy FWHM > 1 px | the processed folders' quality cuts and the evaluation table's width cut, so the shots read are those the policy trained on | training |
+| Each shot is kept only if it passes, in order: a beam to centre on, no screen edge touched, peak ≥ 400, 1e5 < sum < 1e7, time FWHM > 2 px and energy FWHM > 1 px | the processed folders' quality cuts and the evaluation table's width cut, so the shots read are those the policy trained on. The edge cut is the crop's flag, which Zihan's live read rejects; the processed folders hold almost no flagged shot (0 of 670 sampled on 2025-10-22 and 2026-03-23, 3 of 229 on 2025-03-05) | training, Zihan |
 | The reading is, per width, exp(mean over the kept shots of ln width), in px | the evaluation table's mean of ln widths over an evaluation's shots, and the env's reading | training |
 | The step's checks: 5 shots kept; and in at most half the frames read, no beam (peak or sum), the beam on an edge, a width at the cut | FACET's checks were the two-bunch readings'; these say why a step has no reading | choice |
 | FACET's hand crop, orientation, pedestal-by-row, noise processing, energy cut (valley, regions), band statistics, row correction, step cut and the two-bunch reading go | FACET-only | — |
@@ -57,7 +57,7 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 |---|---|---|
 | `step(background, shots=5)` replaces `step(background, streak_um_per_deg, seconds, drop_s, cut_polarity)` | 5 shots per evaluation as the archive and Zihan's averaged read; the widths are uncalibrated pixels as the training data, so no streak calibration; no cut polarity | training, Zihan |
 | `step()` first waits until 5 s after this process's last write (`SETTLE_S`, `actuate.written_at`) | Zihan's evaluation sleeps 5 s after its writes | Zihan |
-| The step's `XTCAV on` check: each XTCAV amplitude readback that answers has a median above `TCAV_ON` (20; on, 45–60); none answering passes | the XTCAV has had MPS faults (cooling): an unstreaked beam would read as a short bunch; which name answers is `check_pvs()`'s question, so a missing name doesn't stop steps | LCLS, choice (the threshold) |
+| The step's `XTCAV on` check (`session.tcav_on()`): on if any XTCAV amplitude name that answers reads a median above `TCAV_ON` (20; on, 45–60), off if all that answer read below; none answering passes | the XTCAV has had MPS faults (cooling): an unstreaked beam would read as a short bunch. Any, not all: of three names one may answer stale or at 0. Which name answers is `check_pvs()`'s question, so a missing name doesn't stop steps | LCLS, choice (the threshold) |
 | The step record keeps every raw frame (`.npz`), the kept crops' median, each frame's rejection, crop centre, edges and widths | as FACET kept every hand crop: the processing can be redone offline with the background | choice |
 | `take_background()` averages 50 frames 0.5 s apart; `load_background()` also takes Zihan's `bkgrnd_img_avg.npy` | Zihan's background (his loop averages 49 frames and a zero one: 2 % low; this one doesn't) | Zihan |
 | `pedestal()` is the median of every pixel of the full screen | FACET's, for the whole frame | choice |
@@ -96,7 +96,7 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 | The drive-fraction drop hold, the witness-trailing check and the L2 dead zone (`MIN_L2_MOVE`) go | FACET-only | — |
 | A goal keeps every width (`controller.READING`), not only the policy's goals | BO's `mse_fwhm` reads both FWHMs; the monitor draws them | choice |
 | `pre_shift()` reads the XTCAV amplitude under each name, the camera's pixel size, the policy's setpoints, the BC currents and the beam rate (BC2 bunch-length updates in 2 s), with the entered budget and step setting; the magnets and movers go | the LCLS machine state; FACET's optics and movers are FACET-only | LCLS |
-| The episode log's first line has the policy's kinds | the tools read the arrays by knob | choice |
+| The episode log's first line has the policy's kinds and goals | the tools read the arrays by knob, and the monitor (in its own kernel, with the module's default policy) scores each trial by its own goals | choice |
 | Proposal lines print each goal's width and goal, and only the knobs that move | six knobs | choice |
 
 ## `bo.py` (new), `simplex.py`, `es.py` (gone)
