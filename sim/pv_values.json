@@ -1,840 +1,215 @@
 {
- "about": "Starting values and units of every PV the package reads, for the flight sim: the srv01 checks of 2026-11-05 (check_pvs) and 2026-11-27 (to_srv01/v2_pv_check*.py), the magnets at TEST_15668's values where 11-05 lacked them, and a few stand-ins (marked).",
+ "about": "Starting values of the PVs the package reads, for the flight sim (sim/build_plant.py): the medians of Zihan's 2026-03-23 BO run's snapshots, and stand-ins where it recorded none (marked).",
+ "left_out": [
+  "TCAV:DMP0:360:0:FB_FAST_AACTCUHBR",
+  "TCAV:DMP0:360:0:FB_FAST_PACTCUHBR",
+  "TCAV:DMPH:360:0:AACTCUHBR",
+  "TCAV:DMPH:360:0:PACTCUHBR"
+ ],
  "pvs": {
-  "TCAV:LI20:2400:A": {
-   "value": 19.920280965890015,
-   "units": "Megavol",
-   "from": "2026-11-05"
+  "OTRS:DMPH:695:Image:UniqueId_RBV": {
+   "value": 69555.0,
+   "from": "2026-03-23"
   },
-  "TCAV:LI20:2400:P": {
-   "value": 90.37797101263862,
-   "units": "deg",
-   "from": "2026-11-05"
+  "OTRS:DMPH:695:RESOLUTION": {
+   "value": 27.47,
+   "from": "2026-03-23"
   },
-  "KLYS:LI11:11:FB:FAST_PACTBR": {
-   "value": -26.753236261914644,
-   "units": "degrees",
-   "from": "2026-11-05"
+  "OTRS:DMPH:695:Image:ArraySize0_RBV": {
+   "value": 1024.0,
+   "from": "2026-03-23"
   },
-  "KLYS:LI11:21:FB:FAST_PACTBR": {
-   "value": -27.004283279953047,
-   "units": "degrees",
-   "from": "2026-11-05"
+  "OTRS:DMPH:695:Image:ArraySize1_RBV": {
+   "value": 1024.0,
+   "from": "2026-03-23"
   },
-  "KLYS:LI11:11:FB:FAST_AACTBR": {
-   "value": 0.49981480836868286,
-   "units": "norm",
-   "from": "2026-11-05"
+  "TCAV:DMPH:360:0:FB_FAST_AACTCUHBR": {
+   "value": 50.0,
+   "from": "stand-in"
   },
-  "KLYS:LI11:21:FB:FAST_AACTBR": {
-   "value": 0.5800068974494934,
-   "units": "norm",
-   "from": "2026-11-05"
+  "TCAV:DMPH:360:0:FB_FAST_PACTCUHBR": {
+   "value": 80.0,
+   "from": "stand-in"
   },
-  "KLYS:LI11:11:PREQ": {
-   "value": -27.04233488780818,
-   "units": "degrees",
-   "from": "2026-11-05"
+  "ACCL:LI21:1:L1S_ADES": {
+   "value": 105.68108963421864,
+   "from": "2026-03-23 (ACCL:LI21:1:L1S_ADES:SETDATA_0)"
   },
-  "KLYS:LI11:21:PREQ": {
-   "value": -27.04233488780818,
-   "units": "degrees",
-   "from": "2026-11-05"
+  "ACCL:LI21:1:L1S_PDES": {
+   "value": -26.05512057404799,
+   "from": "2026-03-23 (ACCL:LI21:1:L1S_PDES:SETDATA_0)"
   },
-  "KLYS:LI11:11:SSSB_PDES": {
-   "value": -18.03,
-   "units": "deg",
-   "from": "2026-11-05"
+  "ACCL:LI21:180:L1X_ADES": {
+   "value": 18.6,
+   "from": "stand-in"
   },
-  "KLYS:LI11:21:SSSB_PDES": {
-   "value": -18.03,
-   "units": "deg",
-   "from": "2026-11-05"
+  "ACCL:LI21:180:L1X_PDES": {
+   "value": -165.0,
+   "from": "stand-in"
   },
-  "LI11:SBST:1:PDES": {
+  "ACCL:LI22:1:ADES": {
+   "value": 5238.989583510276,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI22:1:PDES": {
+   "value": -37.106242110556344,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI21:1:L1S_A": {
+   "value": 105.67369527132233,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI21:1:L1S_P": {
+   "value": -26.06393780811445,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI21:180:L1X_A": {
+   "value": 18.56411462927446,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI21:180:L1X_P": {
+   "value": -164.1391672366708,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI22:1:A_SUM": {
+   "value": 5239.279655093887,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI22:1:P_SUM": {
+   "value": -37.711760950999164,
+   "from": "2026-03-23"
+  },
+  "BLEN:LI21:265:AIMAXCUHBR": {
+   "value": NaN,
+   "from": "2026-03-23"
+  },
+  "BLEN:LI24:886:BIMAXCUHBR": {
+   "value": 2953.8666331876757,
+   "from": "2026-03-23"
+  },
+  "TORO:CLTH:108:TMIT": {
+   "value": 1049138945.5303954,
+   "from": "2026-03-23"
+  },
+  "BPMS:IN20:731:X": {
    "value": 0.0,
-   "units": null,
-   "from": "2026-11-05"
+   "from": "stand-in"
   },
-  "LI12:SBST:1:PDES": {
-   "value": -55.907283782958984,
-   "units": null,
-   "from": "2026-11-05"
+  "BPMS:LI21:233:X": {
+   "value": 0.0,
+   "from": "stand-in"
   },
-  "LI13:SBST:1:PDES": {
-   "value": -55.11392593383789,
-   "units": null,
-   "from": "2026-11-05"
+  "BPMS:LI24:801:X": {
+   "value": -0.21288619935512543,
+   "from": "2026-03-23"
   },
-  "LI14:SBST:1:PDES": {
-   "value": -53.79804992675781,
-   "units": null,
-   "from": "2026-11-05"
+  "BPMS:LTUH:250:X": {
+   "value": 0.0,
+   "from": "stand-in"
   },
-  "LI11:SBST:1:PHAS": {
-   "value": 0.38166049122810364,
-   "units": null,
-   "from": "2026-11-05"
+  "LION:LI24:708:VACT": {
+   "value": 0.2784771496147097,
+   "from": "2026-03-23"
   },
-  "LI12:SBST:1:PHAS": {
-   "value": -55.39096450805664,
-   "units": null,
-   "from": "2026-11-05"
+  "CBLM:UNDS:2610:I1_LOSS": {
+   "value": 0.0,
+   "from": "2026-03-23"
   },
-  "LI13:SBST:1:PHAS": {
-   "value": -54.52938461303711,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "LI14:SBST:1:PHAS": {
-   "value": -70.8676986694336,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "BLEN:IN10:596:BRAWBR": {
-   "value": 2150.0,
-   "units": null,
-   "from": "sim stand-in"
-  },
-  "BLEN:LI11:359:BRAWBR": {
-   "value": 9765.25,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "BLEN:LI14:888:BRAWBR": {
-   "value": 12384.953125,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "BLEN:LI20:3014:BRAWBR": {
-   "value": 4870.0,
-   "units": null,
-   "from": "sim stand-in"
-  },
-  "SIOC:SYS1:ML02:AO922": {
-   "value": 3457.2655625590564,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "SIOC:SYS1:ML02:AO926": {
-   "value": -4073.4132711493776,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "SIOC:SYS1:ML02:AO930": {
-   "value": 1.2047094197324153,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "SIOC:SYS1:ML02:AO923": {
-   "value": 5255.106690744032,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "SIOC:SYS1:ML02:AO927": {
-   "value": -8.63452360887197,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "SIOC:SYS1:ML02:AO931": {
-   "value": 1.0466010156724896,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "PHYS:SYS1:1:MODEL_SERVER": {
-   "value": 94.0,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "LI14:KLYS:41:PDES": {
-   "value": -56.25608444213867,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "LI14:KLYS:41:PHAS": {
-   "value": -10000.0,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "LI14:KLYS:41:ADES": {
-   "value": 69.0673828125,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "LI14:KLYS:41:AMPL": {
-   "value": 68.603515625,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "LI14:KLYS:51:PDES": {
-   "value": 59.822078704833984,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "LI14:KLYS:51:PHAS": {
-   "value": -10000.0,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "LI14:KLYS:51:ADES": {
-   "value": 83.0,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "LI14:KLYS:51:AMPL": {
-   "value": 82.080078125,
-   "units": null,
-   "from": "2026-11-05"
-  },
-  "LI20:LGPS:3011:BACT": {
-   "value": -84.54623413085938,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:LGPS:3311:BACT": {
-   "value": -77.66792297363281,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:LGPS:3151:BACT": {
-   "value": 110.4531021118164,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:LGPS:1910:BACT": {
-   "value": 113.26399230957031,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:LGPS:3204:BACT": {
-   "value": -227.25746154785156,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:LGPS:3031:BACT": {
-   "value": 141.1605682373047,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:LGPS:3141:BACT": {
-   "value": -115.82530975341797,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:LGPS:3261:BACT": {
-   "value": 180.693115234375,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:LGPS:3091:BACT": {
-   "value": -115.82490539550781,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:LGPS:3330:BACT": {
-   "value": 10.000571250915527,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:XCOR:3026:BACT": {
-   "value": 0.007451511919498444,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:XCOR:3086:BACT": {
-   "value": 0.029868563637137413,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:YCOR:3017:BACT": {
-   "value": 0.03873774781823158,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:YCOR:3057:BACT": {
-   "value": -0.006438608281314373,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "QUAD:LI19:851:BACT": {
-   "value": -63.9345181532572,
-   "units": "kG",
-   "from": "2026-11-05"
-  },
-  "QUAD:LI19:871:BACT": {
-   "value": 46.52472682743205,
-   "units": "kG",
-   "from": "2026-11-05"
-  },
-  "LI20:LGPS:2145:BACT": {
-   "value": 1200.034912109375,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:LGPS:2165:BACT": {
-   "value": -3199.898193359375,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:LGPS:2195:BACT": {
-   "value": -1150.0250244140625,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:LGPS:2275:BACT": {
-   "value": -1150.0059814453125,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:LGPS:2335:BACT": {
-   "value": -3397.194091796875,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "LI20:LGPS:2365:BACT": {
-   "value": 1199.9871826171875,
-   "units": "Kgauss",
-   "from": "2026-11-05"
-  },
-  "TORO:IN10:591:TMITBR": {
-   "value": 10275600000.0,
-   "units": "Nel",
-   "from": "2026-11-27"
-  },
-  "TORO:LI11:360:TMITBR": {
-   "value": 10345100000.0,
-   "units": "Nel",
-   "from": "2026-11-27"
-  },
-  "TORO:LI20:2040:TMITBR": {
-   "value": 10231200000.0,
-   "units": "Nel",
-   "from": "2026-11-27"
-  },
-  "TORO:LI20:2452:TMITBR": {
-   "value": 8095990000.0,
-   "units": "Nel",
-   "from": "2026-11-27"
-  },
-  "TORO:LI20:3163:TMITBR": {
-   "value": 3066400000.0,
-   "units": "Nel",
-   "from": "2026-11-27"
-  },
-  "BPMS:LI11:333:XBR": {
-   "value": -0.0475513,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "BPMS:LI14:801:XBR": {
-   "value": 0.720679,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "BPMS:LI20:2445:XBR": {
-   "value": -0.237419,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "BPMS:LI20:3156:XBR": {
-   "value": -0.281148,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "BPMS:LI20:3156:YBR": {
-   "value": 0.188427,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "BPMS:LI20:3218:XBR": {
-   "value": 1.22284,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "BPMS:LI20:3218:YBR": {
-   "value": -0.236851,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "BPMS:LI20:3265:XBR": {
-   "value": 1.43194,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "BPMS:LI20:3265:YBR": {
-   "value": -0.215748,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "BPMS:LI20:3315:XBR": {
-   "value": 0.632911,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "BPMS:LI20:3315:YBR": {
-   "value": -0.333389,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "ACCL:LI10:31:W0C6:FAST_PACTBR": {
-   "value": 20.5158,
-   "units": "degrees",
-   "from": "2026-11-27"
-  },
-  "ACCL:LI10:31:W0C6:FAST_AACTBR": {
-   "value": 0.69634,
-   "units": "norm",
-   "from": "2026-11-27"
-  },
-  "ACCL:LI10:41:W0C0:FAST_PACTBR": {
-   "value": -17.0356,
-   "units": "degrees",
-   "from": "2026-11-27"
-  },
-  "ACCL:LI10:41:W0C0:FAST_AACTBR": {
-   "value": 0.635846,
-   "units": "norm",
-   "from": "2026-11-27"
-  },
-  "ACCL:LI10:81:W0C0:FAST_PACTBR": {
-   "value": 0.0708974,
-   "units": "degrees",
-   "from": "2026-11-27"
-  },
-  "ACCL:LI10:81:W0C0:FAST_AACTBR": {
-   "value": 0.788731,
-   "units": "norm",
-   "from": "2026-11-27"
-  },
-  "KLYS:LI10:31:FB:FAST_PACTBR": {
-   "value": 15.3446,
-   "units": "degrees",
-   "from": "2026-11-27"
-  },
-  "KLYS:LI10:31:FB:FAST_AACTBR": {
-   "value": 30.9543,
-   "units": "norm",
-   "from": "2026-11-27"
-  },
-  "KLYS:LI10:31:PDES": {
-   "value": 24.97,
-   "units": "deg",
-   "from": "2026-11-27"
-  },
-  "KLYS:LI10:41:FB:FAST_PACTBR": {
-   "value": -56.9656,
-   "units": "degrees",
-   "from": "2026-11-27"
-  },
-  "KLYS:LI10:41:FB:FAST_AACTBR": {
-   "value": 46.9609,
-   "units": "norm",
-   "from": "2026-11-27"
-  },
-  "KLYS:LI10:41:PDES": {
-   "value": -43.71,
-   "units": "deg",
-   "from": "2026-11-27"
-  },
-  "KLYS:LI10:81:FB:FAST_PACTBR": {
-   "value": 22.5867,
-   "units": "degrees",
-   "from": "2026-11-27"
-  },
-  "KLYS:LI10:81:FB:FAST_AACTBR": {
-   "value": 20.2298,
-   "units": "norm",
-   "from": "2026-11-27"
-  },
-  "LASR:LT10:930:PWR": {
-   "value": 93.9331,
-   "units": "uJ",
-   "from": "2026-11-27"
-  },
-  "PMTR:HT10:950:PWR": {
-   "value": 1.1391,
-   "units": "mJ",
-   "from": "2026-11-27"
-  },
-  "SIOC:SYS1:ML00:AO551": {
-   "value": -0.5,
-   "units": "mm",
-   "from": "sim: inside the trained +-0.75 mm (2026-11-27 read -1.5)"
-  },
-  "SIOC:SYS1:ML00:AO553": {
-   "value": -0.486,
-   "units": "mm",
-   "from": "sim: inside the trained +-0.75 mm (2026-11-27 read -1.48626)"
-  },
-  "SIOC:SYS1:ML00:AO556": {
-   "value": -0.1,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "SIOC:SYS1:ML00:AO558": {
-   "value": -0.0290259,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "SIOC:SYS1:ML00:AO501": {
-   "value": -0.6,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "SIOC:SYS1:ML00:AO503": {
-   "value": -0.626614,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "SIOC:SYS1:ML00:AO506": {
-   "value": -0.3,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "SIOC:SYS1:ML00:AO508": {
-   "value": -0.289029,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "SIOC:SYS1:ML00:AO516": {
-   "value": 0.4,
-   "units": "mm",
-   "from": "sim: inside the trained +-0.75 mm (2026-11-27 read 1.1)"
-  },
-  "SIOC:SYS1:ML00:AO518": {
-   "value": 0.417,
-   "units": "mm",
-   "from": "sim: inside the trained +-0.75 mm (2026-11-27 read 1.11743)"
-  },
-  "SIOC:SYS1:ML00:AO521": {
-   "value": 0.2,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "SIOC:SYS1:ML00:AO523": {
-   "value": 0.198629,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "SIOC:SYS1:ML00:AO566": {
-   "value": -0.3,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "SIOC:SYS1:ML00:AO568": {
-   "value": -0.25944,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "SIOC:SYS1:ML00:AO571": {
-   "value": -0.2,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "SIOC:SYS1:ML00:AO573": {
-   "value": -0.162039,
-   "units": "mm",
-   "from": "2026-11-27"
-  },
-  "LI11:KLYS:41:AMPL": {
-   "value": 55.9082,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI11:KLYS:41:PHAS": {
-   "value": 0.30085,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI11:KLYS:51:AMPL": {
-   "value": 55.6885,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI11:KLYS:51:PHAS": {
-   "value": -0.937983,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI11:KLYS:61:AMPL": {
-   "value": 65.4541,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI11:KLYS:61:PHAS": {
-   "value": 0.0931168,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI11:KLYS:71:AMPL": {
-   "value": 60.083,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI11:KLYS:71:PHAS": {
-   "value": 0.338882,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI11:KLYS:81:AMPL": {
-   "value": 57.1045,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI11:KLYS:81:PHAS": {
-   "value": -0.905926,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI12:KLYS:11:AMPL": {
-   "value": 70.1416,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI12:KLYS:11:PHAS": {
-   "value": 1.271,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI12:KLYS:21:AMPL": {
-   "value": 51.7822,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI12:KLYS:21:PHAS": {
-   "value": 0.997505,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI12:KLYS:31:AMPL": {
-   "value": 63.3789,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI12:KLYS:31:PHAS": {
-   "value": 0.858513,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI12:KLYS:41:AMPL": {
-   "value": 52.9785,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI12:KLYS:41:PHAS": {
-   "value": 0.664993,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI12:KLYS:51:AMPL": {
-   "value": 49.292,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI12:KLYS:51:PHAS": {
-   "value": -0.0941315,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI12:KLYS:61:PHAS": {
-   "value": 0.379532,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI12:KLYS:71:AMPL": {
-   "value": -800.0,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI12:KLYS:71:PHAS": {
-   "value": -10000.0,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI12:KLYS:81:AMPL": {
-   "value": 65.21,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI12:KLYS:81:PHAS": {
-   "value": 0.739174,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI13:KLYS:11:AMPL": {
-   "value": 71.7773,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI13:KLYS:11:PHAS": {
-   "value": 0.606026,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI13:KLYS:21:AMPL": {
-   "value": 52.5146,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI13:KLYS:21:PHAS": {
-   "value": -0.418396,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI13:KLYS:31:AMPL": {
-   "value": 65.3564,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI13:KLYS:31:PHAS": {
-   "value": 0.256714,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI13:KLYS:41:AMPL": {
-   "value": 59.5703,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI13:KLYS:41:PHAS": {
-   "value": 0.303425,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI13:KLYS:51:AMPL": {
-   "value": 58.5693,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI13:KLYS:51:PHAS": {
-   "value": 0.6801,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI13:KLYS:61:AMPL": {
-   "value": 65.4297,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI13:KLYS:61:PHAS": {
-   "value": 1.27844,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI13:KLYS:71:AMPL": {
-   "value": 59.0576,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI13:KLYS:71:PHAS": {
-   "value": 0.885033,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI13:KLYS:81:AMPL": {
-   "value": 62.8418,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI13:KLYS:81:PHAS": {
-   "value": -0.101257,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI14:KLYS:11:AMPL": {
-   "value": 54.9561,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI14:KLYS:11:PHAS": {
-   "value": 0.766228,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI14:KLYS:21:AMPL": {
-   "value": 62.793,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI14:KLYS:21:PHAS": {
-   "value": 0.49437,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI14:KLYS:31:AMPL": {
-   "value": 68.6035,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI14:KLYS:31:PHAS": {
-   "value": 0.414253,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI14:KLYS:61:AMPL": {
-   "value": 66.4795,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "LI14:KLYS:61:PHAS": {
-   "value": -0.0376282,
-   "units": null,
-   "from": "2026-11-27"
-  },
-  "WPLT:LT10:150:WP_ANGLE": {
-   "value": 46.1741,
-   "units": "degree",
-   "from": "2026-11-27"
-  },
-  "IRIS:LT10:330:MOTR_ANGLE": {
+  "BCS:IN20:1:BEAMPERM": {
    "value": 1.0,
-   "units": "degree",
-   "from": "2026-11-27"
+   "from": "stand-in"
   },
-  "WPLT:HT10:150:WPA_ANGLE": {
-   "value": 55.0,
-   "units": "degree",
-   "from": "2026-11-27"
+  "GDET:FEE1:361:ENRC": {
+   "value": -7.841571539302095e-05,
+   "from": "2026-03-23"
   },
-  "WPLT:HT10:100:WPB_ANGLE": {
-   "value": 5.0,
-   "units": "degree",
-   "from": "2026-11-27"
+  "OTRS:DMPH:695:SUM": {
+   "value": 592043.5011114713,
+   "from": "2026-03-23"
   },
-  "WPLT:HT10:950:VHC_ANGLE": {
-   "value": 45.0,
-   "units": "degree",
-   "from": "2026-11-27"
+  "OTRS:DMPH:695:X": {
+   "value": 5.262852776212521,
+   "from": "2026-03-23"
   },
-  "LHDL:HT10:310:LHDL_MOTR": {
-   "value": 63.8833,
-   "units": "mm",
-   "from": "2026-11-27"
+  "OTRS:DMPH:695:Y": {
+   "value": -2.518790622669301,
+   "from": "2026-03-23"
   },
-  "WATR:IN10:1:RFG_CHW_TMP": {
-   "value": 75.2479,
-   "units": "deg_F",
-   "from": "2026-11-27"
+  "OTRS:DMPH:695:XRMS": {
+   "value": 677.148405990608,
+   "from": "2026-03-23"
   },
-  "WATR:IN10:1:RFG_HX_TMP": {
-   "value": 93.0357,
-   "units": "deg_F",
-   "from": "2026-11-27"
+  "OTRS:DMPH:695:YRMS": {
+   "value": 275.6667919506316,
+   "from": "2026-03-23"
   },
-  "WATR:IN10:1:RFG_SUP_TMP": {
-   "value": 95.8269,
-   "units": "deg_F",
-   "from": "2026-11-27"
+  "FBCK:FB04:LG01:S3DES": {
+   "value": 200.0,
+   "from": "2026-03-23"
   },
-  "COLL:LI20:2085:GETGAP": {
-   "value": 5.99694,
-   "units": "mm",
-   "from": "2026-11-27"
+  "FBCK:FB04:LG01:S5DES": {
+   "value": 3300.0,
+   "from": "2026-03-23"
   },
-  "COLL:LI20:2085:GETCENTER": {
-   "value": 0.0,
-   "units": "mm",
-   "from": "2026-11-27"
+  "FBCK:FB04:LG01:A4P1_S": {
+   "value": 5233.475920498719,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:A4P2_S": {
+   "value": 5230.14921086537,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:A4P3_S": {
+   "value": 5202.5219128,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:A4P4_S": {
+   "value": 5232.688839904924,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:A5P1_S": {
+   "value": -36.88834468290647,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:A5P2_S": {
+   "value": -39.34554539490626,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:A5P3_S": {
+   "value": -37.6499463,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:A5P4_S": {
+   "value": -36.89481294883029,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI21:1:L1S_ADES:SETDATA_0": {
+   "value": 105.68108963421864,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI21:1:L1S_PDES:SETDATA_0": {
+   "value": -26.05512057404799,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI22:1:ADES:SETDATA_0": {
+   "value": 5238.989583510276,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI22:1:PDES:SETDATA_0": {
+   "value": -37.106242110556344,
+   "from": "2026-03-23"
+  },
+  "SIOC:SYS0:ML04:AO401": {
+   "value": 3300.0,
+   "from": "2026-03-23"
+  },
+  "SIOC:SYS0:ML04:AO403": {
+   "value": 225.0,
+   "from": "2026-03-23"
+  },
+  "SIOC:SYS0:ML01:AO971": {
+   "value": 48.98678636991343,
+   "from": "2026-03-23"
   }
  }
 }
