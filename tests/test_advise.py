@@ -12,7 +12,7 @@ import pytest
 
 from conftest import BACKGROUND, needs_lcls
 from test_actuate import armed, fresh, lines  # noqa: F401 (fixtures)
-from twobunch_deploy import acquire, actuate, advise, controller, machine, pvs, session
+from lcls_lps_deploy import acquire, actuate, advise, controller, machine, pvs, session
 
 COUNT = itertools.count()
 ZERO = np.zeros(6)

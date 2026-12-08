@@ -12,7 +12,7 @@ import pytest
 
 from conftest import BACKGROUND, needs_lcls
 from test_advise import clean, fake, feed  # noqa: F401 (clean: autouse)
-from twobunch_deploy import acquire, advise, bo, monitor, plan, pvs, session, simplex
+from lcls_lps_deploy import acquire, advise, bo, monitor, plan, pvs, session, simplex
 
 matplotlib.use("Agg")
 READINGS = {"mbrl": [48.0, 44.0, 41.0], "bo": [52.0, 50.0, 46.0], "none": [55.0, 55.0, 55.0]}

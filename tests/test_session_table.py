@@ -10,7 +10,7 @@ import pytest
 from conftest import REPO, needs_lcls
 from test_actuate import armed, fresh  # noqa: F401 (fixtures)
 from test_advise import clean, fake, start  # noqa: F401 (clean: autouse)
-from twobunch_deploy import advise, session
+from lcls_lps_deploy import advise, session
 
 spec = importlib.util.spec_from_file_location("session_table", REPO / "tools" / "session_table.py")
 session_table = importlib.util.module_from_spec(spec)

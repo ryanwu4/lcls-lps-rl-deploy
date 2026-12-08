@@ -15,7 +15,7 @@ import epics
 import pytest
 
 from conftest import N_FRAMES, REPO, needs_lcls
-from twobunch_deploy import actuate, machine, pvs, session
+from lcls_lps_deploy import actuate, machine, pvs, session
 
 SETPOINTS = [w["pv"] for w in pvs.WRITE.values()]
 PHASES = ["L1S_P", "L1X_P", "L2_P"]
@@ -48,7 +48,7 @@ def lines(ledger):
 
 def subprocess_python(code, data):
     """Run `code` in a fresh process on the same soft IOC, with records under `data`."""
-    setup = (f"from pathlib import Path; from twobunch_deploy import actuate, session; "
+    setup = (f"from pathlib import Path; from lcls_lps_deploy import actuate, session; "
              f"session.DATA = Path({str(data)!r}); actuate.QUIET_S = 1.0; ")
     return subprocess.run([sys.executable, "-c", setup + code], capture_output=True, text=True,
                           env={**os.environ, "PYTHONPATH": str(REPO)})

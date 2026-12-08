@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from conftest import BACKGROUND, NOT_SERVED, TCAV_STAND_IN, background, needs_lcls, served, snapshots
-from twobunch_deploy import actuate, pvs, screen, session
+from lcls_lps_deploy import actuate, pvs, screen, session
 
 EVERY_S = 0.25          # the soft IOC publishes at 5 Hz
 

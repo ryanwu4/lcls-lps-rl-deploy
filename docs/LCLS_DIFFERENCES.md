@@ -6,7 +6,7 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 
 ## Kept as FACET's
 
-- **The package name, `twobunch_deploy`, and `TWOBUNCH_DATA`.** Every import and notebook cell reads as at FACET (`from twobunch_deploy import actuate, advise, plan, session`), and `git diff main..lcls` shows the files changed in place rather than renamed. A rename is one mechanical commit if Ryan wants it (choice).
+- **The package name, `lcls_lps_deploy`, and `TWOBUNCH_DATA`.** Every import and notebook cell reads as at FACET (`from lcls_lps_deploy import actuate, advise, plan, session`), and `git diff main..lcls` shows the files changed in place rather than renamed. A rename is one mechanical commit if Ryan wants it (choice).
 - The module layout, the call sequence of a session, the stage folders (`<date>_S1` ... `_S9`, `_V2`), the record and ledger formats, `arm()` / budget / step setting / ledger / `undo_all()` / the lock / `held_interrupt()` / `external`, shadow mode, the approved cycle, `run()` and its stops, goals and their store, the beam-state alert, the plan's blocks, holds and watches, the monitor's views, the dead-kernel recovery. `controller.py` but for its reading's names.
 - pixi, its lock and its pins (FACET's facet-srv01 versions: python 3.12.11, numpy 2.4.6, scipy 1.16.0, matplotlib 3.10.3, pyepics 3.5.8, epics-base 7.0.3.1); p4p stays in the environment for the flight sim, though the package no longer imports it.
 
@@ -191,7 +191,7 @@ Not taken, and why:
 
 ## Open questions (a default is in place for each)
 
-1. **The peak cut: 400, not Zihan's 850** (the task said to inherit his). The training data's processed crops were cut at 400; his live reads at 850. On 2026-03-23 (one shift, 33 evaluations) the 850 cut rejects 32 % of the shots that pass 400, and the brighter shots it keeps read the time FWHM longer by a mean ln shift of 0.065 per evaluation (spread 0.15 across evaluations; the 5-shot noise is ~0.03): the reading would no longer be the training data's. `screen.PEAK_MIN = 850` switches to his, if Ryan prefers his cut.
+1. **The peak cut: 400, not Zihan's 850.** DECIDED by Ryan 12-08: 400 (the training data's cut). The training data's processed crops were cut at 400; his live reads at 850. On 2026-03-23 (one shift, 33 evaluations) the 850 cut rejects 32 % of the shots that pass 400, and the brighter shots it keeps read the time FWHM longer by a mean ln shift of 0.065 per evaluation (spread 0.15 across evaluations; the 5-shot noise is ~0.03): the reading would no longer be the training data's. `screen.PEAK_MIN = 850` switches to his, if Ryan prefers his cut.
 2. **Amplitude step and range limits** (Zihan): the default per-write step at setting 1 is the manifest's 0.5 MeV (L1S, L1X) and 5 MeV (L2), and the console arms the amplitudes at 0.5× (0.25 MeV, 2.5 MeV); budgets 1, 1 and 20 MeV. Large amplitude steps can trip MPS.
 3. **The PV names on lcls-srv01**: which XTCAV name answers; whether `ACCL:LI22:1:ADES/PDES` is the right L2 write (Zihan's notebook writes it); the setpoints' readback precision against `TOL` (1e-3).
 4. **`TCAV_ON` = 20** (the archive's on amplitude 45–60, units not recorded); whether a stale XTCAV name could answer with an old value.
@@ -203,4 +203,8 @@ Not taken, and why:
 10. **The ACR environment on lcls-srv01**: whether it is the one Zihan's notebook ran in (python 3.12, Xopt 2.7.0), and its versions against the pins (`check_env()`).
 11. **The policy**: the trained one's name, its `envelope` (setpoints, budget, step setting, goal range, step period), and the phases-only version; `episodes.npz` from the exporter.
 12. **The XTCAV names**: each capture monitors all three, and one that never connects costs up to 2 s of `machine.updates`' connection deadline per step (and per `peek()`); once `check_pvs()` shows which answers, trim `pvs.TCAV` to it.
-13. **The package name**: keep `twobunch_deploy` (as now) or rename to `lps_deploy` after the shift.
+13. **The package name**: DECIDED by Ryan 12-08: `lcls_lps_deploy` (pixi project `lcls-lps-deploy`).
+
+## Decisions recorded
+- 12-08, Ryan: the peak cut stays at 400, the training data's cut (open question 1).
+- 12-08, Ryan: the package is `lcls_lps_deploy` (pixi project `lcls-lps-deploy`); every `twobunch_deploy` import and call is renamed (open question 13). This is the one deliberate naming difference from FACET.

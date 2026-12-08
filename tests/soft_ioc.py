@@ -20,7 +20,7 @@ from caproto import ChannelDouble, ChannelInteger, ChannelType
 from caproto.server import PVGroup, pvproperty, run
 
 from conftest import N_FRAMES, background, served, snapshots
-from twobunch_deploy import pvs, screen
+from lcls_lps_deploy import pvs, screen
 
 EPICS_EPOCH = 631152000
 recorded = snapshots(N_FRAMES)

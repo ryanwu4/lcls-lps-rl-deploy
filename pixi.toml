@@ -1,5 +1,5 @@
 [workspace]
-name = "lcls-lps-rl-deploy"
+name = "lcls-lps-deploy"
 channels = ["conda-forge"]
 platforms = ["linux-64"]
 
@@ -17,7 +17,7 @@ notebook = "*"
 
 [tasks]
 # sha256 of the package source (session.code_sha256); compare with the value check_env() reports on the host
-code-hash = { cmd = "python -c 'from twobunch_deploy import session; print(session.code_sha256())'", env = { PYTHONPATH = "." } }
+code-hash = { cmd = "python -c 'from lcls_lps_deploy import session; print(session.code_sha256())'", env = { PYTHONPATH = "." } }
 
 # Tests only: never imported by the package.
 [feature.test.dependencies]

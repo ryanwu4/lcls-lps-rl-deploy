@@ -18,7 +18,7 @@ import pytest
 import yaml
 
 from conftest import DUMP, NOTEBOOK, REPO
-from twobunch_deploy import bo
+from lcls_lps_deploy import bo
 
 needs_xopt = pytest.mark.skipif(importlib.util.find_spec("xopt") is None,
                                 reason="needs Xopt 2.7 (run where it is, e.g. slac-rl: tests/test_bo_xopt.py)")

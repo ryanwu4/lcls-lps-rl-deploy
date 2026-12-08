@@ -7,7 +7,7 @@ import shutil
 import numpy as np
 import pytest
 
-from twobunch_deploy import advise, controller
+from lcls_lps_deploy import advise, controller
 
 NAME = "lcls_smoke_linear_6knob"
 READING = {"time_fwhm_px": 45.0, "energy_fwhm_px": 18.0, "time_rms_px": 40.0, "energy_rms_px": 38.0}

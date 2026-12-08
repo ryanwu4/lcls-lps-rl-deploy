@@ -13,7 +13,7 @@ import yaml
 from conftest import DUMP, needs_lcls
 from test_actuate import armed, fresh, lines  # noqa: F401 (fixtures)
 from test_advise import clean, fake, start  # noqa: F401 (clean: autouse)
-from twobunch_deploy import actuate, advise, bo, controller, pvs, simplex
+from lcls_lps_deploy import actuate, advise, bo, controller, pvs, simplex
 
 needs_dump = pytest.mark.skipif(not DUMP.exists(), reason=f"needs Zihan's Xopt dump {DUMP}")
 MANIFEST = controller.Policy(advise.POLICY).manifest
