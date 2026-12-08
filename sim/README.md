@@ -1,6 +1,6 @@
 # Flight sim
 
-The flight sim is offline practice for the LCLS runner, ported from the FACET-II two-bunch runner's (branch `flight-sim` there). It is a simulated machine that `twobunch_deploy`, `console.ipynb` and `monitor.ipynb` talk to unmodified, over Channel Access and PVAccess on 127.0.0.1, and it has off-nominal scenarios to rehearse.
+The flight sim is offline practice for the LCLS runner, ported from the FACET-II two-bunch runner's (branch `flight-sim` there). It is a simulated machine that `lcls_lps_deploy`, `console.ipynb` and `monitor.ipynb` talk to unmodified, over Channel Access and PVAccess on 127.0.0.1, and it has off-nominal scenarios to rehearse.
 
 The package on this branch is `lcls`'s, unchanged: the branch only adds `sim/`, and `pixi run code-hash` prints `lcls`'s hash. Nothing in `sim/` is imported by the package, and nothing here can reach a real IOC. The sim and every kernel that uses it set their EPICS addresses to 127.0.0.1 and the sim's own ports, and `attach()` refuses to run on lcls-srv01.
 

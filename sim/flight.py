@@ -3,7 +3,7 @@ PVAccess at it, act as ops, inject faults, and see the truth the operator can't.
 
     from sim import flight as sim
     sim.start(day="2026-03-23", speed="fast")   # fast: the machine clock (and the drift) runs 4x
-    ... twobunch_deploy's calls, as at the machine ...
+    ... lcls_lps_deploy's calls, as at the machine ...
     sim.ops("feedback", "on")                   # what ops would do
     sim.fault("xtcav_off")                      # something going wrong; sim.clear() ends it
     sim.truth()                                 # the knobs the beam sees, the drift and the plant's widths there
@@ -58,7 +58,7 @@ def attach() -> None:
                                "and attach before reading any PV")
     os.environ.update(environment())
     sys.path.insert(0, str(REPO)) if str(REPO) not in sys.path else None
-    from twobunch_deploy import session
+    from lcls_lps_deploy import session
     session.DATA = DATA
     DATA.mkdir(parents=True, exist_ok=True)
 

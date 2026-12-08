@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from sim import camera, flight, model
-from twobunch_deploy import screen
+from lcls_lps_deploy import screen
 
 
 def synthetic_step(day, seed=0, xtcav=True):
@@ -56,7 +56,7 @@ def machine():
 def test_session(machine):
     """check_pvs, a background, a valid step near the plant, arming (refused with the feedbacks on), moves, a stuck
     setpoint, the XTCAV off, a dead PV, and undo, on the sim's machine."""
-    from twobunch_deploy import actuate, session
+    from lcls_lps_deploy import actuate, session
 
     c = session.check_pvs()
     assert sorted(c["missing"]) == sorted(json.loads((flight.REPO / "sim/pv_values.json").read_text())["left_out"])
@@ -98,7 +98,7 @@ def test_session(machine):
 
 def test_closed_loop_writes_what_the_ledger_says(machine):
     """A short unattended run of the stand-in policy: the sim's record of what was written is the ledger's net move."""
-    from twobunch_deploy import actuate, advise, session
+    from lcls_lps_deploy import actuate, advise, session
 
     actuate.disarm()                                    # whatever the session test left
     flight.ready(recentre=True)

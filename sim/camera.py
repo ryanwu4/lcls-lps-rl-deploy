@@ -17,7 +17,7 @@ import functools
 
 import numpy as np
 
-from twobunch_deploy import screen
+from lcls_lps_deploy import screen
 
 SHAPE, CROP = screen.SHAPE, screen.CROP
 DARK, READ_NOISE, SATURATION = 40.0, 2.0, 4095

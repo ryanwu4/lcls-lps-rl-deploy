@@ -36,7 +36,7 @@ os.environ.update(flight.environment())         # before p4p or caproto read the
 from caproto import AccessRights, ChannelDouble, ChannelInteger, ChannelShort  # noqa: E402
 from caproto.asyncio.server import Context  # noqa: E402
 
-from twobunch_deploy import pvs  # noqa: E402
+from lcls_lps_deploy import pvs  # noqa: E402
 
 from . import camera, model  # noqa: E402
 

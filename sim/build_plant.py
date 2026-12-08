@@ -23,7 +23,7 @@ import pandas as pd
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
-from twobunch_deploy import pvs  # noqa: E402
+from lcls_lps_deploy import pvs  # noqa: E402
 
 LCLS = Path(os.environ.get("LCLS_MBRL", REPO.parent / "lcls-mbrl"))
 KNOBS = ["l1s_amp_mev", "l1s_phase_deg", "l1x_amp_mev", "l1x_phase_deg", "l2_amp_mev", "l2_phase_deg"]
