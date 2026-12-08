@@ -10,6 +10,21 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 - The module layout, the call sequence of a session, the stage folders (`<date>_S1` ... `_S9`, `_V2`), the record and ledger formats, `arm()` / budget / step setting / ledger / `undo_all()` / the lock / `held_interrupt()` / `external`, shadow mode, the approved cycle, `run()` and its stops, goals and their store, the beam-state alert, the plan's blocks, holds and watches, the monitor's views, the dead-kernel recovery. `controller.py` but for its reading's names.
 - pixi, its lock and its pins (FACET's facet-srv01 versions: python 3.12.11, numpy 2.4.6, scipy 1.16.0, matplotlib 3.10.3, pyepics 3.5.8, epics-base 7.0.3.1); p4p stays in the environment for the flight sim, though the package no longer imports it.
 
+## The calls Ryan types: FACET → LCLS
+
+| FACET | LCLS | Why |
+|---|---|---|
+| `session.step(background, streak_um_per_deg=S, seconds=15, cut_polarity="+")` | `session.step(background, shots=5)` | 5 shots, uncalibrated px, no cut |
+| `advise.step(background, S, seconds, cut_polarity)`, `advise.cycle(...)` | `advise.step(background, shots)`, `advise.cycle(background, shots)` | the same |
+| `advise.run(background, S, schedule=..., seconds=..., cut_polarity=...)` | `advise.run(background, schedule=..., shots=SHOTS)` | the same |
+| `plan.block(background, S, seconds=..., cut_polarity=...)`, `plan.hold(background, S, "A", c, ...)`, `plan.watch(...)` | `plan.block(background, shots=SHOTS)`, `plan.hold(background, "A", c, shots=SHOTS)`, `plan.watch(background, "A", c, shots=SHOTS)` | the same |
+| `actuate.move_l1(d)`, `actuate.move_l2(d)` | `actuate.move(kind, d)`, `kind` one of `L1S_A`, `L1S_P`, `L1X_A`, `L1X_P`, `L2_A`, `L2_P` | six knobs |
+| `actuate.arm(NAME, budget=..., step_scale=..., external=["L1"])` | `actuate.arm(NAME, budget=..., step_scale=..., external=["L2_P"], kinds=KINDS)` | the policy's knobs, last and by keyword: FACET's order kept |
+| `advise.use_goal("A", controller="es")` | `advise.use_goal("A", controller="bo")` | BO replaces ES |
+| `session.capture_test(seconds=10)`, `geometry_test(seconds)`, `peek_strip(background, seconds)`, `processing_test(bs, seconds)` | `capture_test(shots=10)`, `geometry_test(shots)`, `peek_strip(background, shots)`, `processing_test(bs, shots)` | frames read one at a time |
+| `session.optics_test()` | — | FACET-only |
+| `es.SETTINGS["decay_rate"] = 1.0` | `bo.SETTINGS["objective"] = "mse_fwhm"` (an option) | ES is gone |
+
 ## `pvs.py`
 
 | Change | Reason | Source |
@@ -71,7 +86,7 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 |---|---|---|
 | One writer, `put_setpoint()`: a plain `PV.put(wait=True)` per setpoint, absolute; `turn_knob()` (AIDA-PVA multiknob), `put_preq()`, p4p and `pvaccess_version()` go | the LCLS knobs are plain CA setpoints in Zihan's notebook (he uses `caput`, waiting in his scans); no multiknob | LCLS, Zihan |
 | `move(kind, delta)` replaces `move_l1()` / `move_l2()` | six knobs, one path | LCLS |
-| `arm(name, kinds, ...)`: a session arms the kinds it moves; only those are read, checked quiet, written, ledgered and undone | the phases-only policy must never touch an amplitude PV | LCLS |
+| `arm(name, budget, step_scale, external, kinds)`: a session arms the kinds it moves (the last parameter, so FACET's positional `arm(name, budget)` still means the budget); only those are read, checked quiet, written, ledgered and undone | the phases-only policy must never touch an amplitude PV | LCLS |
 | The feedback check: none of the armed setpoints updates in 10 s | at FACET the PREQ feedback; at LCLS the bunch-length feedbacks are off and nothing else should write the setpoints | LCLS |
 | One readback tolerance `TOL`, 1e-3 in the knob's unit, on the setpoint read back | the RF readbacks jitter (L1X phase ~0.2°): the check reads the setpoint, as FACET's | choice (open question) |
 | `written_at`, the time of the last write | step()'s settle | Zihan |
@@ -123,6 +138,16 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 | `health()` draws the charge, BC1/BC2 bunch length, the RF readbacks; `hold_series()` the goals' widths, the moves, the charge, an external knob | the LCLS PVs | LCLS |
 | `session_table.py` writes one column per knob and per width, and the kept shots' time FWHM per half of the capture | the LCLS records | choice |
 
+## `tests/`
+
+| Change | Reason |
+|---|---|
+| The soft IOC (`tests/soft_ioc.py`) serves the 2026-03-23 BO run's first 30 raw shots (`data/raw/20260323_LPS_NC_HXR`), each with the PVs the archive recorded with it and stand-ins for the rest (not the XTCAV's DMP0 and notebook names), at 5 Hz, in "replay", "nobeam" and "edge" modes; the setpoints are writable. FACET's served TEST_15668's DAQ frames | LCLS data, as FACET used its DAQ's |
+| `LCLS_MBRL` (default lcls-mbrl next to this repo) replaces `DTOTR2_DAQ`; `needs_lcls` and `needs_sources` replace `needs_daq`, `needs_yiheng`, `needs_features`, `needs_v7` | where the data and the comparisons' sources are |
+| `tests/mkb_server.py` (the multiknob stand-in), `test_es.py`, `test_drift.py`, `test_tcav.py`, `test_phases.py`, `test_geometry.py` go; the PV tests are in `test_step.py`, the reading's comparisons in `test_processing.py` (against lcls_features.py, Zihan's handoff and notebook, his processed crops and his dump), `test_camera.py` the single reads | the FACET-only harness and analyses |
+| `test_bo.py` (anywhere; Xopt stubbed) and `test_bo_xopt.py` (where Xopt 2.7 is; skipped by `pixi run test`) are new | the BO baseline's validation |
+| The other test files keep FACET's tests, scenario by scenario, on six knobs and the LCLS checks | the same invariants |
+
 ## Notebooks and docs
 
 - `console.ipynb`: FACET's sections 1–11 in the same order, with the LCLS settings (`advise.POLICY`, `KINDS`, `SHOTS`, the budgets per knob, the amplitudes' step setting 0.5), the LCLS checklists (feedbacks, 120 Hz, the XTCAV name, MPS, the stand-in policy), BO in place of ES.
@@ -166,14 +191,16 @@ Not taken, and why:
 
 ## Open questions (a default is in place for each)
 
-1. **Amplitude step and range limits** (Zihan): the default per-write step at setting 1 is the manifest's 0.5 MeV (L1S, L1X) and 5 MeV (L2), and the console arms the amplitudes at 0.5× (0.25 MeV, 2.5 MeV); budgets 1, 1 and 20 MeV. Large amplitude steps can trip MPS.
-2. **The PV names on lcls-srv01**: which XTCAV name answers; whether `ACCL:LI22:1:ADES/PDES` is the right L2 write (Zihan's notebook writes it); the setpoints' readback precision against `TOL` (1e-3).
-3. **`TCAV_ON` = 20** (the archive's on amplitude 45–60, units not recorded); whether a stale XTCAV name could answer with an old value.
-4. **The camera ROI**: none of its ROI or orientation PVs is in the archive, so none is read; if ops change the ROI or binning, the image is no longer 1024 × 1024 and every frame reads "no beam". Its PVs, if Ryan wants them checked, need names from the IOC.
-5. **The read interval** (`acquire.EVERY_S` = 1 s) and whether the camera's image PV publishes distinct frames at that rate; whether its timestamps carry the pulse ID.
-6. **BO**: its objective on the day (the goal cost, or his `mse_fwhm`); its initial points (the start three times, or three random points near it as in his 2_mse_lat run); `n_init` 3; unseeded on the day.
-7. **The return-trial detune**: all the policy's knobs together at a quarter to a half of each default budget (FACET's rule), or along the strong direction only (L2 φ, L1S φ).
-8. **The records directory** on lcls-srv01 (`TWOBUNCH_DATA`), and its free space (about 5 MB a step with the raw frames).
-9. **The ACR environment on lcls-srv01**: whether it is the one Zihan's notebook ran in (python 3.12, Xopt 2.7.0), and its versions against the pins (`check_env()`).
-10. **The policy**: the trained one's name, its `envelope` (setpoints, budget, step setting, goal range, step period), and the phases-only version; `episodes.npz` from the exporter.
-11. **The package name**: keep `twobunch_deploy` (as now) or rename to `lps_deploy` after the shift.
+1. **The peak cut: 400, not Zihan's 850** (the task said to inherit his). The training data's processed crops were cut at 400; his live reads at 850. On 2026-03-23 (one shift, 33 evaluations) the 850 cut rejects 32 % of the shots that pass 400, and the brighter shots it keeps read the time FWHM longer by a mean ln shift of 0.065 per evaluation (spread 0.15 across evaluations; the 5-shot noise is ~0.03): the reading would no longer be the training data's. `screen.PEAK_MIN = 850` switches to his, if Ryan prefers his cut.
+2. **Amplitude step and range limits** (Zihan): the default per-write step at setting 1 is the manifest's 0.5 MeV (L1S, L1X) and 5 MeV (L2), and the console arms the amplitudes at 0.5× (0.25 MeV, 2.5 MeV); budgets 1, 1 and 20 MeV. Large amplitude steps can trip MPS.
+3. **The PV names on lcls-srv01**: which XTCAV name answers; whether `ACCL:LI22:1:ADES/PDES` is the right L2 write (Zihan's notebook writes it); the setpoints' readback precision against `TOL` (1e-3).
+4. **`TCAV_ON` = 20** (the archive's on amplitude 45–60, units not recorded); whether a stale XTCAV name could answer with an old value.
+5. **The camera ROI**: none of its ROI or orientation PVs is in the archive, so none is read; if ops change the ROI or binning, the image is no longer 1024 × 1024 and every frame reads "no beam". Its PVs, if Ryan wants them checked, need names from the IOC.
+6. **The read interval** (`acquire.EVERY_S` = 1 s) and whether the camera's image PV publishes distinct frames at that rate; whether its timestamps carry the pulse ID.
+7. **BO**: its objective on the day (the goal cost, or his `mse_fwhm`); its initial points (the start three times, or three random points near it as in his 2_mse_lat run); `n_init` 3; unseeded on the day.
+8. **The return-trial detune**: all the policy's knobs together at a quarter to a half of each default budget (FACET's rule), or along the strong direction only (L2 φ, L1S φ).
+9. **The records directory** on lcls-srv01 (`TWOBUNCH_DATA`), and its free space (about 5 MB a step with the raw frames).
+10. **The ACR environment on lcls-srv01**: whether it is the one Zihan's notebook ran in (python 3.12, Xopt 2.7.0), and its versions against the pins (`check_env()`).
+11. **The policy**: the trained one's name, its `envelope` (setpoints, budget, step setting, goal range, step period), and the phases-only version; `episodes.npz` from the exporter.
+12. **The XTCAV names**: each capture monitors all three, and one that never connects costs up to 2 s of `machine.updates`' connection deadline per step (and per `peek()`); once `check_pvs()` shows which answers, trim `pvs.TCAV` to it.
+13. **The package name**: keep `twobunch_deploy` (as now) or rename to `lps_deploy` after the shift.
