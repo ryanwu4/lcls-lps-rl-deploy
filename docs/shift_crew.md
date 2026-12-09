@@ -24,7 +24,7 @@ Normally Ryan hands over a running session. Check that:
 ## Running
 
 1. **Arm** with the arm cell just above the trial's cell in section 8: return-trial blocks at `BUDGET`, holds at `HOLD_BUDGET` (the same limits: ±1° per phase, ±3° on L1X). The commented `external=[...]` line in section 7 is for holds while ops detune a knob by hand; don't use it. Only one session can be armed at a time. After a dead kernel, see *When it stops* before arming.
-2. **Run the cell** for the trial type. It prints one line per proposal and one per trial. Each step takes 9–14 s (5 s settling after a write, then 5 shots a second apart); a block of the three controllers, about 25 min with its undos. BO may move a phase by up to the whole box in one proposal (many 0.25° writes back to back), the policy by one write. Each hold prints when goal `A` was recorded: it should be the goal Ryan handed over.
+2. **Run the cell** for the trial type. It prints one line per proposal and one per trial. Each step takes about 10 s after a write (5 s settling, then 5 shots 0.2 s apart, 1 s after a rejected shot) and about 5 s without one; a block of the three controllers, about 20 min with its undos (a quarter less than with shots 1 s apart, flight sim 12-09). BO may move a phase by up to the whole box in one proposal (many 0.25° writes back to back), the policy by one write. Each hold prints when goal `A` was recorded: it should be the goal Ryan handed over.
 3. **Switching** between blocks and holds: let the cell finish, or interrupt it (see Ctrl-C below). Then run the `actuate.undo_all()` cell below it (or keep the setpoints, and say which in the e-log), the `actuate.disarm()` cell, and the other arm cell.
 4. **Watch**: before ops turn their feedbacks on, run `actuate.undo_all()` (or keep), then `actuate.disarm()`. Once the feedbacks are on they move the setpoints, and our writes can no longer be undone. Ask ops to turn the bunch-length feedbacks on, run the watch cell, and ask ops to turn them off again. Note the times in the e-log.
 
@@ -60,7 +60,7 @@ In `console.ipynb`: your name and the settings in section 1; the block, holds an
 | See how the trials are going | Open `monitor.ipynb` in a second tab and run its live cell (it only reads the records; interrupt it to stop): the status line, the newest step, and each trial's goal cost against proposal number |
 | Take over from Ryan | `session.check_env()["data"]` (the shared area), `actuate.state()` (armed? by whom? how far moved?), `session.status()` (today's steps so far), `session.peek(background)` (the beam as usual?) |
 | Run return-trial blocks | The return-trial arm cell (`BUDGET`), then the block cell (two blocks). A block ends where it started and still armed, so the cell can be run again |
-| Run holds | The holds arm cell (`HOLD_BUDGET`), then the holds cell: MBRL, no action, BO, no action, 30 min each (2 h) |
+| Run holds | The holds arm cell (`HOLD_BUDGET`), then the holds cell: a fresh goal `A` from the beam as it is, then MBRL; again before no action, BO, no action; 30 min each (2 h) |
 | Switch between blocks and holds | let the cell finish, or interrupt the kernel (■); the `actuate.undo_all()` cell below it (or keep the setpoints, and say so in the e-log); the `actuate.disarm()` cell; the other arm cell |
 | Watch with ops' feedbacks on | `actuate.undo_all()` (or keep) and `actuate.disarm()` before ops turn the bunch-length feedbacks on; the watch cell (30 min); ops turn them off; the times in the e-log |
 | After `plan stopped: ... writes undone ...` | Undone and disarmed already. `session.peek(background)` and the last step's figure: as usual, arm and run the cell again; otherwise ask ops and call Ryan |
@@ -77,7 +77,7 @@ In `console.ipynb`: your name and the settings in section 1; the block, holds an
 | `session.peek(background)` | The newest camera frame through the processing, with its crop and widths: is the beam on the screen and off its edges? Moves nothing |
 | `advise._readings[-1]["reading"].show()` | The last step's figure (also saved next to its record) |
 | `actuate.arm(NAME, budget=BUDGET, ..., kinds=KINDS)` | Lets this kernel write the policy's knobs, at the default budget. Records the setpoints now (the arm point). Refuses if this or another kernel is armed, or if something is writing a setpoint. Moves nothing |
-| `actuate.arm(NAME, budget=HOLD_BUDGET, ..., kinds=KINDS)` | The same, for holds: the largest budget the policy trained with |
+| `actuate.arm(NAME, budget=HOLD_BUDGET, ..., kinds=KINDS)` | The same, for holds: the trials' limits (Ryan 12-08) |
 | `actuate.state()` | Armed or not and by whom, the net move per knob since arming, the ledger file, and any write that started but didn't finish. Disarmed, only whether a lock is held |
 | `actuate.undo_all()` | Reverses this session's writes, newest first, back to the arm point; still armed afterwards. Writes already undone are skipped, so running it again is safe. It disarms instead, undoing nothing more, if a setpoint no longer reads what we wrote (`can't be undone`). `actuate.undo_all(dead["ledger"])` reverses a dead kernel's session, from its ledger file |
 | `actuate.disarm()` | Stops this kernel writing and frees the lock for another. Moves nothing: the setpoints stay where they are |

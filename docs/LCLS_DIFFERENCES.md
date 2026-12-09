@@ -47,7 +47,7 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 
 | Change | Reason | Source |
 |---|---|---|
-| `frames(n, every_s, accept)` reads the screen one frame at a time (a get per frame, with its own timestamp and pulse ID), leaving out a read with the last one's timestamp and data, until `n` frames pass `accept`, or after 3 n reads; FACET's `frames(seconds)` monitored every frame. The data as well as the timestamp, because this camera's timestamps aren't checked yet (`capture_test()` records whether they advance) | a frame is 2 MB at up to 120 Hz: a monitor would carry ~250 MB/s, and FACET's leaked monitor killed two kernels at 25 MB/s (12-03); Zihan's notebook reads single frames with a delay | LCLS, Zihan |
+| `frames(n, every_s, accept)` reads the screen one frame at a time (a get per frame, with its own timestamp and pulse ID), leaving out a read with the last one's timestamp and data, until `n` frames pass `accept`, or after 3 n distinct frames or 3 n × `retry_s` seconds; the next read `every_s` after a kept frame or a repeat, `retry_s` after a rejected one (12-09); FACET's `frames(seconds)` monitored every frame. The data as well as the timestamp, because this camera's timestamps aren't checked yet (`capture_test()` records whether they advance) | a frame is 2 MB at up to 120 Hz: a monitor would carry ~250 MB/s, and FACET's leaked monitor killed two kernels at 25 MB/s (12-03); Zihan's notebook reads single frames with a delay | LCLS, Zihan |
 | `camera_settings()` reads no enums | the LCLS camera settings are numbers | LCLS |
 
 ## `acquire.py`
@@ -55,7 +55,7 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 | Change | Reason | Source |
 |---|---|---|
 | No TCAV tagging, no drop after a flip, no `readback()` by pulse ID | the LCLS XTCAV doesn't toggle: on or off is all a step needs | LCLS |
-| `capture(shots, accept, every_s)` reads until `shots` frames pass the shot cuts, 1 s apart (`EVERY_S`), with the RF, XTCAV, bunch-length and beam PVs monitored, none required | Zihan's `get_img_and_proc` retries a rejected frame after 1 s; the archive's 5 snapshots of an evaluation were about 5 s apart, his averaged reads 0.2 s apart | Zihan, choice (the interval) |
+| `capture(shots, accept, every_s, retry_s)` reads until `shots` frames pass the shot cuts: 0.2 s after a kept shot (`EVERY_S`), 1 s after a rejected one (`RETRY_S`), with the RF, XTCAV, bunch-length and beam PVs monitored, none required | Ryan 12-09: tighter than the 1 s of 12-08. Zihan's `get_img_and_proc_averaged` reads 0.2 s apart and his `get_img_and_proc` retries after 1 s. The archive's 5 snapshots of an evaluation are 0.03 s apart (2024) or about 5 s apart (2025 on), with the same shot-to-shot spread (median sd of ln time FWHM 0.066 and 0.058), so the spacing doesn't change what a reading means. The 1 s after a rejected shot keeps a step without beam as before: 15 frames in about 15 s, so the plan's 20 holds in a row still mean about 5 minutes | Zihan, Ryan |
 
 ## `screen.py`
 
@@ -153,6 +153,7 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 ## Notebooks and docs
 
 - `console.ipynb`: FACET's sections 1–11 in the same order, with the LCLS settings (`advise.POLICY`, `KINDS`, `SHOTS`, the budgets per knob, the amplitudes' step setting 0.5), the LCLS checklists (feedbacks, 120 Hz, the XTCAV name, MPS, the stand-in policy), BO in place of ES.
+- `console.ipynb`, 12-09 (Ryan, after a review of the defaults): the `check_pvs()` cell leaves the PVs that don't answer out of every step's monitors and labels (`acquire.MONITORED`, `pvs.SNAPSHOT`; each cost its 2 s or 1 s connection wait at every step); `undo_all()` 0.2 s a write with the phases policy (`actuate.UNDO_PAUSE_S`; FACET's 1 s let its feedbacks follow, and the BC feedbacks are off here; the six-knob policy keeps 1 s); the PV log cell commented (its note: off at LCLS); room for 60 GB; a fresh goal `A` before every hold (`plan.new_goal`, public since 12-09, which `plan.block` uses for its goal), as Ryan ran FACET's holds from 12-03 evening.
 - `monitor.ipynb`, `commissioning.ipynb` (one section per stage, with the archive's values as pass values), `docs/shift_crew.md` (MBRL, BO, no action; an MPS trip), `docs/next_controller_handshake.md` (the LCLS manifest and the runner's assumptions), `README.md`.
 
 ## The flight sim (branch `lcls-flight-sim`)
@@ -198,7 +199,7 @@ Not taken, and why:
 3. **The PV names on lcls-srv01**: which XTCAV name answers; whether `ACCL:LI22:1:ADES/PDES` is the right L2 write (Zihan's notebook writes it); the setpoints' readback against `TOL` (1e-3): L1S and L2 answered from the archive (exact doubles); L1X's setpoints were never recorded, so the first-write test is their check.
 4. **`TCAV_ON` = 20** (the archive's on amplitude 45–60, units not recorded); whether a stale XTCAV name could answer with an old value.
 5. **The camera ROI**: none of its ROI or orientation PVs is in the archive, so none is read; if ops change the ROI or binning, the image is no longer 1024 × 1024 and every frame reads "no beam". Its PVs, if Ryan wants them checked, need names from the IOC.
-6. **The read interval** (`acquire.EVERY_S` = 1 s) and whether the camera's image PV publishes distinct frames at that rate; whether its timestamps carry the pulse ID.
+6. **The read interval** (`acquire.EVERY_S` = 0.2 s after a kept shot, `RETRY_S` = 1 s after a rejected one) and whether the camera's image PV publishes distinct frames at that rate (`capture_test()`: 10 frames in about 2–3 s; a slower camera's repeats aren't counted, so steps then come at its rate); whether its timestamps carry the pulse ID. Back to 1 s between shots: `acquire.EVERY_S = 1.0` in the console's settings cell.
 7. **BO**: its objective on the day: DECIDED by Ryan 12-08, his `mse_fwhm` (the default now). Still open: its initial points (the start three times, or three random points near it as in his 2_mse_lat run); `n_init` 3; unseeded on the day.
 8. **The return-trial detune**: all the policy's knobs together at a quarter to a half of each default budget (FACET's rule), or along the strong direction only (L2 φ, L1S φ).
 9. **The records directory** on lcls-srv01 (`TWOBUNCH_DATA`): DECIDED by Ryan 12-08, a place like the FACET campaign's (`/u1/facet/physics/data/twobunch_rl`): `/u1/lcls/physics/data/lps_rl` (README). Still to check on the host: that `/u1/lcls/physics` exists and is writable, and its free space (about 15 MB a step: each frame in the step's .npz and in Zihan's format in shots/).

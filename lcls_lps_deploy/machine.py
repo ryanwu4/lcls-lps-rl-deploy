@@ -17,7 +17,7 @@ import numpy as np
 
 from . import pvs
 
-READS_PER_FRAME = 3     # frames() reads at most this many times the frames it is asked for
+READS_PER_FRAME = 3     # frames() keeps at most this many times the frames it is asked for
 
 
 class Frame(NamedTuple):
@@ -35,10 +35,15 @@ class Update(NamedTuple):
     value: float
 
 
-def frames(n: int, every_s: float, accept=None, label: list[str] | None = None) -> list[Frame]:
-    """Distinct frames of the XTCAV screen, read one at a time `every_s` apart, until `n` of them pass `accept` (a
-    function of the flat array; every frame passes if None), or after READS_PER_FRAME x n reads. Returns every distinct
-    frame read, passed or not: with no beam fewer than n pass.
+def frames(n: int, every_s: float, accept=None, label: list[str] | None = None,
+           retry_s: float | None = None) -> list[Frame]:
+    """Distinct frames of the XTCAV screen, read one at a time until `n` of them pass `accept` (a function of the flat
+    array; every frame passes if None). The next read comes `every_s` after a frame that passed or a read that
+    repeated the last frame, and `retry_s` (`every_s` if None) after a frame that failed, as Zihan's notebook reads
+    (0.2 s between the shots it averages, 1 s before a retry). Gives up after READS_PER_FRAME x n distinct frames, or
+    once its waits add up to READS_PER_FRAME x n x retry_s seconds: without beam a step reads and keeps as many frames,
+    as slowly, as with every read retry_s apart. Returns every distinct frame read, passed or not: with no beam fewer
+    than n pass.
 
     Each read gets the IOC's current frame, its data, timestamp and pulse ID from the same reply; a read with the
     timestamp and the data of the read before (the camera hasn't published since) is left out, so a camera that has
@@ -60,11 +65,15 @@ def frames(n: int, every_s: float, accept=None, label: list[str] | None = None) 
         deadline = time.time() + 1.0
         for p in labels:
             p.wait_for_connection(timeout=max(deadline - time.time(), 0.01))
-        for i in range(READS_PER_FRAME * n):
-            if passed >= n:
-                break
-            if i:
-                time.sleep(every_s)
+        retry_s = every_s if retry_s is None else retry_s
+        budget, slept, wait = READS_PER_FRAME * n * retry_s, 0.0, None
+        while passed < n and len(got) < READS_PER_FRAME * n:
+            if wait is not None:
+                if slept + wait > budget + 1e-9:
+                    break
+                time.sleep(wait)
+                slept += wait
+            wait = every_s
             meta = pv.get_with_metadata(form="time", as_numpy=True, timeout=5)
             if meta is None:
                 raise TimeoutError(f"no answer from {pvs.CAMERA}")
@@ -75,7 +84,10 @@ def frames(n: int, every_s: float, accept=None, label: list[str] | None = None) 
             snapshot = {p.pvname: p.get(timeout=0.5, use_monitor=False) if p.connected else None for p in labels}
             got.append(Frame(meta["nanoseconds"] & 0x1ffff, meta["timestamp"], received, meta["value"],
                              snapshot if label else None))
-            passed += accept is None or bool(accept(meta["value"]))
+            if accept is None or accept(meta["value"]):
+                passed += 1
+            else:
+                wait = retry_s
     finally:    # also on an interrupt
         pv.disconnect()
         for p in labels:

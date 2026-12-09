@@ -102,6 +102,17 @@ def test_a_hold_waits_for_its_beam(monkeypatch):
         plan._valid_step(None, 5)
 
 
+def test_new_goal_from_the_beam_as_it_is(monkeypatch):
+    """new_goal() steps past unreadable steps until GOAL_READINGS are valid, then records the goal from those (the
+    console's fresh goal A before every hold, Ryan 12-09)."""
+    feed(monkeypatch, fake(30.0), fake(valid=False), session.NoFrames("no frame"), fake(40.0), fake(41.0))
+    plan.new_goal(None, "A", shots=5)
+    assert advise._goals()["A"]["time_fwhm_px"] == pytest.approx(37.0)     # the mean of the three valid
+    feed(monkeypatch, *[fake(valid=False) for _ in range(advise.GOAL_READINGS + plan.RETRIES)])
+    with pytest.raises(RuntimeError, match="no goal A"):
+        plan.new_goal(None, "A", shots=5)
+
+
 def test_watch_and_hold(monkeypatch):
     """watch() runs disarmed for its minutes and logs a "watch" line; hold() refuses unarmed (a hold after a plan's
     stop, not re-armed, would otherwise run as watches). A step with no frames before it is retried. A BO watch's
