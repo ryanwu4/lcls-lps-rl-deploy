@@ -160,25 +160,29 @@ def _record_goal(background, goal, shots) -> None:
 def scan(background, kind: str = "L2_P", span: float = 0.5, step: float = 0.1, shots: int = session.SHOTS) -> Path:
     """The day check's one-knob scan (Ryan 12-08). Needs an armed session at its arm point. A step at the arm point,
     then one after each move of `step` down to -`span` and up to +`span` (1 + 3 span/step steps), each step's shots in
-    Zihan's format in data/<date>_S5/scan_<HHMMSS>/; then undo_all(), and the day check on those shots, saved there
-    as day_check.json (load it with advise.load_day_check). Returns that file's path."""
+    Zihan's format in data/<date>_S5/scan_<HHMMSS>/; then undo_all(), and the day check on the valid steps' shots,
+    saved there as day_check.json (load it with advise.load_day_check). A step without frames raises (after the undo).
+    Returns that file's path."""
     state = actuate.state()
     if not state["armed"] or any(abs(n) > 1e-6 for n in state["net"].values()):
         raise RuntimeError("scan() needs an armed session at its arm point (net 0): arm(), or undo_all() first")
     now = datetime.datetime.now()
     folder = session.DATA / f"{now:%Y-%m-%d}_S5" / f"scan_{now:%H%M%S}"
     n = int(round(span / step))
+    valid = set()                                       # the shot times of the valid steps: only those are read
     try:
         for move in [0.0] + [-step] * n + [step] * (2 * n):
             if move:
                 actuate.move(kind, move)
-            session.step(background, shots, shots_folder=folder)
+            r = session.step(background, shots, shots_folder=folder)
+            if r.record["valid"]:
+                valid.add(r.record["shots_time"])
     finally:
         actuate.undo_all()
     spec = importlib.util.spec_from_file_location("day_check", Path(__file__).parents[1] / "tools" / "day_check.py")
     day_check = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(day_check)
-    rows = day_check.evaluations(folder, background.image)
+    rows = day_check.evaluations(folder, background.image, times=valid)
     response = day_check.response(rows)
     summary = day_check.summary(rows, response)
     path = folder / "day_check.json"

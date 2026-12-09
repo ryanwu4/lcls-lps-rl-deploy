@@ -226,3 +226,33 @@ def test_frames_without_beam_are_no_beam():
                         for d in (np.load(p, allow_pickle=True).item() for p in sorted(RUN.glob("*_[1-5]_data.npy"))))
             if s["rejected"] is None]
     assert kept and max(min(s["widths"]["time_rms_px"], s["widths"]["energy_rms_px"]) for s in kept) < 50
+
+
+def test_day_check_sign_needs_a_measured_slope():
+    """The day check's L2 sign: from a slope 3 standard errors from 0 or more; a flat scan (a frozen camera, no
+    response) reads "not measured" and keeps the step setting at 0.5; too few evaluations for the knobs that moved
+    don't crash it."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("day_check", Path(__file__).parents[1] / "tools" / "day_check.py")
+    dc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dc)
+    rng = np.random.default_rng(0)
+    base = {"L1S_A": 105.0, "L1S_P": -22.0, "L1X_A": 18.0, "L1X_P": -160.0, "L2_A": 5300.0, "L2_P": -38.0}
+
+    def rows(slope_ln_per_deg, noise):
+        out = []
+        for d in np.r_[0, -np.arange(1, 6) * 0.1, np.arange(-4, 6) * 0.1]:
+            t = 40 * np.exp(slope_ln_per_deg * d + noise * rng.standard_normal())
+            out.append({"knobs": {**base, "L2_P": base["L2_P"] + d}, "switching": False, "noise_ln": {g: 0.03 for g in dc.GOALS},
+                        "reading": {"time_fwhm_px": t, "energy_fwhm_px": 20 * np.exp(-0.5 * slope_ln_per_deg * d)}})
+        return out
+    good = rows(0.5, 0.03)
+    s = dc.summary(good, dc.response(good))
+    assert s["l2_phase_time_fwhm_sign_ok"] is True
+    flat = rows(0.0, 0.0)
+    s = dc.summary(flat, dc.response(flat))
+    assert s["l2_phase_time_fwhm_sign_ok"] is None and s["step_setting"] == 0.5
+    two = [{**r, "knobs": {**r["knobs"], "L1S_P": r["knobs"]["L1S_P"] + i}} for i, r in enumerate([good[0], good[5], good[-1]])]
+    fit = dc.response(two)
+    assert fit["moved"] == ["L1S_P", "L2_P"] and fit["per_step_gu"] == {}      # two knobs, three evaluations: no fit
+    assert dc.summary(two, fit)["l2_phase_time_fwhm_sign_ok"] is None          # and no crash

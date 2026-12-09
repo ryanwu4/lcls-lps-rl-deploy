@@ -7,10 +7,11 @@ values_<time>_<k>_data.npy, each a dict of PVs with the raw OTRDMP frame. Every 
   (0.05 in log10, about 12 %), by least squares on the knobs that moved. Meant for one-knob scans: on optimizer data,
   where knobs move together, the per-knob split is unreliable (2025-04-23's BO runs: L2 phase +2.2 / -2.1 per step
   here, +3.1 / -2.6 in the archive's ridge fit; L1S phase -0.1 here, -1.9 there);
-- the sign of d(time FWHM)/d(L2 phase): positive on all 8 archived days;
+- the sign of d(time FWHM)/d(L2 phase): positive on all 8 archived days; None ("not measured") unless the slope is at
+  least SIGN_T standard errors from 0;
 - the reading noise (shot spread / sqrt(shots)) and the share of evaluations whose time FWHM switches (shot max/min > 2);
-- the step setting of the 12-08 rule: 0.5 (0.25 deg writes); 1.0 only if every moved phase changes the goal error by
-  less than 3 units per full step and at most 20 % of evaluations switch.
+- the step setting of the 12-08 rule: 0.5 (0.25 deg writes); 1.0 only if the L2 sign is measured, every moved phase
+  changes the goal error by less than 3 units per full step and at most 20 % of evaluations switch.
 
 Read-only: it reads files, never PVs. Checked on the archived 2025-04-23 raw files: the readings match the training
 table's (lcls-mbrl ev2) to a median 1e-4 in ln over all 348 evaluations. Runs in the deploy environment:
@@ -37,22 +38,26 @@ GOALS = ("time_fwhm_px", "energy_fwhm_px")
 GOAL_SCALE = 0.05           # log10 per goal unit (the policy's manifest)
 MOVED = 1.0                 # a knob moved if its evaluations span a full step (L1X phase readbacks jitter ~0.2 deg)
 RULE_GU, RULE_SWITCH = 3.0, 0.2
+SIGN_T = 3.0                # the L2-phase sign counts only if its slope is this many standard errors from 0
 
 
-def evaluations(folder: Path, background: np.ndarray) -> list:
-    """One row per evaluation: its time, knobs (mean over its shots), shots read and kept, and reading."""
+def evaluations(folder: Path, background: np.ndarray, times=None) -> list:
+    """One row per evaluation: its time, knobs (median over its shots), shots read and kept, and reading. `times`:
+    only these evaluations (plan.scan passes its valid steps')."""
     files = {}
     for f in sorted(folder.rglob("values_*_data.npy")):
-        m = re.match(r"values_(.+?)(?:_(\d))?_data\.npy$", f.name)
-        if m:
+        m = re.match(r"values_(.+?)(?:_(\d+))?_data\.npy$", f.name)
+        if m and (times is None or m.group(1) in times):
             files.setdefault(m.group(1), []).append(f)
     rows = []
     for t, fs in sorted(files.items()):
         shots = [np.load(f, allow_pickle=True).item() for f in fs]
         shots = [s for s in shots if isinstance(s, dict) and IMAGE in s]
-        # the shot table's cuts: an RF readback of 0 (rf_readback_zero) and a frame read twice (dup_image)
+        # the shot table's cuts: an RF readback glitch (rf_readback_zero: 0, or an amplitude below 1 MeV) and a frame
+        # read twice (dup_image)
         shots = [s for s in shots if all(s.get(pv) is not None and np.ndim(s[pv]) == 0 and np.isfinite(s[pv])
-                                         and s[pv] != 0 for pv in KNOBS.values())]
+                                         and (abs(s[pv]) >= 1 if k.endswith("_A") else s[pv] != 0)
+                                         for k, pv in KNOBS.items())]
         ids = [s.get(UNIQUE_ID) for s in shots]
         shots = [s for i, s in enumerate(shots) if ids[i] is None or ids[i] not in ids[:i]]
         if not shots:
@@ -97,18 +102,22 @@ def summary(rows: list, resp: dict) -> dict:
     switch = float(np.mean([r["switching"] for r in good])) if good else None
     noise = {g: float(np.median([r["noise_ln"][g] for r in good if r["noise_ln"][g] is not None]))
              for g in GOALS} if good else {}
-    phases = [k for k in resp["moved"] if k.endswith("_P")]
-    gu = {k: sum(abs(resp["per_step_gu"][g][k]) for g in GOALS) for k in phases}
-    l2 = resp["per_step_gu"].get("time_fwhm_px", {}).get("L2_P")
+    fitted = resp["per_step_gu"]                 # empty when there are too few evaluations for the knobs that moved
+    phases = [k for k in resp["moved"] if k.endswith("_P") and fitted]
+    gu = {k: sum(abs(fitted[g][k]) for g in GOALS) for k in phases}
+    l2, se = fitted.get("time_fwhm_px", {}).get("L2_P"), resp["se_gu"].get("time_fwhm_px", {}).get("L2_P")
+    measured = l2 is not None and se is not None and abs(l2) >= SIGN_T * se    # a sign, not noise
     if not phases:
         setting, why = 0.5, "no phase moved: keep 0.5"
+    elif not measured:
+        setting, why = 0.5, "the L2-phase slope is not measured (below 3 standard errors): keep 0.5"
     elif max(gu.values()) < RULE_GU and switch is not None and switch <= RULE_SWITCH:
         setting, why = 1.0, f"every moved phase < {RULE_GU} goal units per full step and {switch:.0%} switching"
     else:
         setting, why = 0.5, (f"largest phase response {max(gu.values()):.1f} goal units per full step, "
                              f"{switch:.0%} of evaluations switching")
     return {"evaluations": len(rows), "with_reading": len(good), "switching_share": switch, "reading_noise_ln": noise,
-            "phase_response_gu_per_full_step": gu, "l2_phase_time_fwhm_sign_ok": None if l2 is None else bool(l2 > 0),
+            "phase_response_gu_per_full_step": gu, "l2_phase_time_fwhm_sign_ok": bool(l2 > 0) if measured else None,
             "step_setting": setting, "why": why}
 
 
