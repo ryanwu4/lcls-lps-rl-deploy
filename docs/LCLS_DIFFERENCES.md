@@ -90,7 +90,7 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 | `move(kind, delta)` replaces `move_l1()` / `move_l2()` | six knobs, one path | LCLS |
 | `arm(name, budget, step_scale, external, kinds)`: a session arms the kinds it moves (the last parameter, so FACET's positional `arm(name, budget)` still means the budget); only those are read, checked quiet, written, ledgered and undone | the phases-only policy must never touch an amplitude PV | LCLS |
 | The feedback check: none of the armed setpoints updates in 10 s | at FACET the PREQ feedback; at LCLS the bunch-length feedbacks are off and nothing else should write the setpoints | LCLS |
-| One readback tolerance `TOL`, 1e-3 in the knob's unit, on the setpoint read back | the RF readbacks jitter (L1X phase ~0.2°): the check reads the setpoint, as FACET's | choice (open question) |
+| One readback tolerance `TOL`, 1e-3 in the knob's unit, on the setpoint read back | the RF readbacks jitter (L1X phase ~0.2°): the check reads the setpoint, as FACET's L1 check (1e-3 deg on the PREQs: 2,394 writes at the 12-03/04 beamtime, none off, all read back exactly). The archive (12-09): L1S's `SETDATA_0` and L2's `ADES`/`PDES` read back the doubles Xopt wrote, to the dump's 1e-10 (about 2,400 values each); even single precision would be within 2.5e-4 MeV at L2's 5,300 MeV | choice; L1X's setpoints, and a read right after the write, are seen first at the console's first-write test |
 | `written_at`, the time of the last write | step()'s settle | Zihan |
 | The L2 settle wait and its "not applied" state go | the multiknob's | — |
 
@@ -195,7 +195,7 @@ Not taken, and why:
 
 1. **The peak cut: 400, not Zihan's 850.** DECIDED by Ryan 12-08: 400 (the training data's cut). The training data's processed crops were cut at 400; his live reads at 850. On 2026-03-23 (one shift, 33 evaluations) the 850 cut rejects 32 % of the shots that pass 400, and the brighter shots it keeps read the time FWHM longer by a mean ln shift of 0.065 per evaluation (spread 0.15 across evaluations; the 5-shot noise is ~0.03): the reading would no longer be the training data's. `screen.PEAK_MIN = 850` switches to his, if Ryan prefers his cut.
 2. **Amplitude step and range limits** (Zihan): the default per-write step at setting 1 is the manifest's 0.5 MeV (L1S, L1X) and 5 MeV (L2), and the console arms the amplitudes at 0.5× (0.25 MeV, 2.5 MeV); budgets 1, 1 and 20 MeV. Large amplitude steps can trip MPS.
-3. **The PV names on lcls-srv01**: which XTCAV name answers; whether `ACCL:LI22:1:ADES/PDES` is the right L2 write (Zihan's notebook writes it); the setpoints' readback precision against `TOL` (1e-3).
+3. **The PV names on lcls-srv01**: which XTCAV name answers; whether `ACCL:LI22:1:ADES/PDES` is the right L2 write (Zihan's notebook writes it); the setpoints' readback against `TOL` (1e-3): L1S and L2 answered from the archive (exact doubles); L1X's setpoints were never recorded, so the first-write test is their check.
 4. **`TCAV_ON` = 20** (the archive's on amplitude 45–60, units not recorded); whether a stale XTCAV name could answer with an old value.
 5. **The camera ROI**: none of its ROI or orientation PVs is in the archive, so none is read; if ops change the ROI or binning, the image is no longer 1024 × 1024 and every frame reads "no beam". Its PVs, if Ryan wants them checked, need names from the IOC.
 6. **The read interval** (`acquire.EVERY_S` = 1 s) and whether the camera's image PV publishes distinct frames at that rate; whether its timestamps carry the pulse ID.
