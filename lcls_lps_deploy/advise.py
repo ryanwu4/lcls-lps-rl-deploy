@@ -39,7 +39,7 @@ import numpy as np
 
 from . import actuate, bo, controller, machine, pvs, screen, session, simplex
 
-POLICY = "lcls_ph7_trim_s1"          # the 12-08 pick (phases); the 6-knob one: lcls_all7_trim_s1
+POLICY = "lcls_ph7_trim_s1"          # the 12-08 pick (phases); the 6-knob one: lcls_all5_s0_seed0
 # Policies that are stand-ins, not controllers for the machine: pre_shift() and use_goal() say so
 STAND_IN = {"lcls_smoke_linear_6knob": "a smoke-test export (BPTT on the linear plant), not the machine's controller"}
 GOAL_READINGS = 3       # record_goal() averages this many valid readings
