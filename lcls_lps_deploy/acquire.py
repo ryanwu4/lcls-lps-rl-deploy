@@ -15,8 +15,11 @@ import numpy as np
 
 from . import machine, pvs
 
-EVERY_S = 1.0           # s between reads (Zihan's get_img_and_proc retries after 1 s; the archive's 5 shots of an
-                        # evaluation are about 5 s apart, its averaged reads 0.2 s)
+EVERY_S = 0.2           # s from a kept shot (or a repeat of the last frame) to the next read: Zihan's
+                        # get_img_and_proc_averaged (Ryan 12-09: tighter than 1 s). The archive's 5 shots of an
+                        # evaluation are 0.03 s apart (2024) or about 5 s apart (2025 on), with the same spread
+RETRY_S = 1.0           # s from a rejected shot to the next read: Zihan's get_img_and_proc retry, and how long a
+                        # step waits without beam (machine.frames: 3 x shots x RETRY_S, 15 s for 5) as before 12-09
 SENTINEL = -10000.0     # an SCP readback's "no reading" (FACET's; none is known at LCLS, kept for the summaries)
 # monitored during every capture: the RF, XTCAV, bunch-length and beam PVs
 MONITORED = [*pvs.RF, *pvs.TCAV, *pvs.BLEN, *pvs.BEAM]
@@ -29,13 +32,15 @@ class Capture(NamedTuple):
     missing: tuple = ()     # the MONITORED PVs that didn't connect (left out: none is required)
 
 
-def capture(shots: int, accept=None, every_s: float = EVERY_S) -> Capture:
-    """The camera readbacks, then frames read every `every_s` until `shots` of them pass `accept` (machine.frames),
-    with the PVs in MONITORED monitored alongside (summarise); one that doesn't connect is left out and named in
-    `missing`."""
+def capture(shots: int, accept=None, every_s: float | None = None, retry_s: float | None = None) -> Capture:
+    """The camera readbacks, then frames read until `shots` of them pass `accept` (machine.frames: `every_s` after a
+    kept one, EVERY_S if None; `retry_s` after a rejected one, RETRY_S if None), with the PVs in MONITORED monitored
+    alongside (summarise); one that doesn't connect is left out and named in `missing`."""
+    every_s = EVERY_S if every_s is None else every_s
+    retry_s = RETRY_S if retry_s is None else retry_s
     camera = machine.camera_settings()
     with machine.updates(MONITORED, required=[]) as updates:
-        frames = machine.frames(shots, every_s, accept, label=pvs.SNAPSHOT)
+        frames = machine.frames(shots, every_s, accept, label=pvs.SNAPSHOT, retry_s=retry_s)
     return Capture(camera, frames, list(updates), tuple(updates.missing))
 
 

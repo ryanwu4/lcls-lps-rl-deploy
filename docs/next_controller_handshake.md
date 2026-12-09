@@ -11,7 +11,7 @@ The controller is a BPTT delta policy trained in lcls-mbrl's `LclsDeltaEnv` (`lc
 ## 2. What the controller assumes about the machine
 
 - L3 on crest with its energy feedback on; the L1, L1X and L2 bunch-length feedbacks off (nothing else writes the six setpoints: `arm()` checks).
-- 120 Hz; a step of 5 shots read about a second apart, 5 s after the last write: a step period of 10–40 s (the env's `period_s`).
+- 120 Hz; a step of 5 shots read 0.2 s apart (1 s after a rejected shot; 1 s apart before 12-09), 5 s after the last write: a step period of 10–40 s (the env's `period_s`).
 - The XTCAV on, at a calibration that changes from day to day: the widths are in pixels, uncalibrated, as the training data were.
 - The amplitudes moved in small steps (a large one can trip MPS): the session's step setting per knob (0.3–1.5 of the action step) covers it.
 - Moves sometimes declined (5 % in training), and the session's budget clipping them.

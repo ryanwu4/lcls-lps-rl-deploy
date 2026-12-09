@@ -476,9 +476,10 @@ def tcav_on(tcav: dict) -> bool:
 
 
 def step(background: Background, shots: int = SHOTS, every_s: float | None = None, shots_folder=None) -> Reading:
-    """One measurement step. Waits until SETTLE_S after this process's last write (actuate), then reads frames every
-    `every_s` until `shots` of them pass the shot cuts (acquire.capture, screen.accept), and reads them as the training
-    data were read (screen.read_step) with `background`.
+    """One measurement step. Waits until SETTLE_S after this process's last write (actuate), then reads frames until
+    `shots` of them pass the shot cuts (acquire.capture, screen.accept: `every_s` after a kept shot, acquire.EVERY_S if
+    None; acquire.RETRY_S after a rejected one), and reads them as the training data were read (screen.read_step) with
+    `background`.
 
     The reading is valid if all its checks pass: read_step's, and "XTCAV on" (tcav_on()).
     Everything the frames allow is computed and recorded either way. Saves data/<date>_S5/step_<HHMMSS>.json (the
@@ -498,7 +499,7 @@ def step(background: Background, shots: int = SHOTS, every_s: float | None = Non
     start = time.perf_counter()
     before = machine.describe(list(pvs.SLOW))              # one read each, outside the capture
     read_before = time.perf_counter()
-    capture = acquire.capture(shots, lambda data: screen.accept(data, background.image), every_s)
+    capture = acquire.capture(shots, lambda data: screen.accept(data, background.image), every_s, acquire.RETRY_S)
     if not capture.frames:
         raise NoFrames("no frame: is the camera publishing?")
     captured = time.perf_counter()
@@ -509,7 +510,8 @@ def step(background: Background, shots: int = SHOTS, every_s: float | None = Non
     checks = {**read.checks, "XTCAV on": tcav_on(tcav)}
     per = read.shots
     record = {
-        "background": background.path, "shots": shots, "every_s": every_s, "settle_s": settle,
+        "background": background.path, "shots": shots, "every_s": every_s, "retry_s": acquire.RETRY_S,
+        "settle_s": settle,
         "camera": capture.camera, "frames": len(capture.frames), "kept": len(read.kept),
         "rejected": dict(Counter(s["rejected"] for s in per if s["rejected"])),
         "updates": dict(Counter(u.name for u in capture.updates)), "missing_pvs": list(capture.missing),
