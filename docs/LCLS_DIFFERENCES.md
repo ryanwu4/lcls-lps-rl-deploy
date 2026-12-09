@@ -206,6 +206,7 @@ Not taken, and why:
 13. **The package name**: DECIDED by Ryan 12-08: `lcls_lps_deploy` (pixi project `lcls-lps-deploy`).
 
 ## Decisions recorded
+- 12-08 evening, the pick by Ryan's criterion (lcls-mbrl NOTES 12-08 ~18:40): `lcls_ph7_trim_s1` (phases, trained across budgets 0.5-4 deg so the +-1 deg session is inside its envelope) is advise.POLICY's default and the console's; the six-knob `lcls_all7_trim_s1` (amplitude budgets 0.25-3 MeV / 5-50 MeV, set on site). The v5 candidates stay in policies/ as fallbacks. The tests run on the smoke policy (tests/conftest.py TEST_POLICY), whatever the default.
 - 12-08, Ryan: the session limits, the same for MBRL and BO: phases +-1 deg (L1X +-3 deg; pvs.WRITE's budgets and the console's BUDGET), writes of 0.25 deg (the console's STEP_SCALE 0.5; 1.0 on the phases only when tools/day_check.py calls the day shallow); the return trials' detune a quarter to a half of it (plan.DETUNE); trials are return trials mostly, move-to-target allowed (by hand: a goal recorded at the target state, undo_all(), use_goal(name, controller), run()); 32 proposals a trial, the controllers' order shuffled per block as at FACET; the headline score is BO's mse_fwhm (px), the goal error second.
 - 12-08, Ryan: BO's objective is his existing `mse_fwhm` (open question 7); no Gauss-Newton arm on the machine (it stays in simulation); the policy is chosen in the paired simulation on the machine-like plants, with the flipped-sign plants as a floor.
 - 12-08, Ryan: the peak cut stays at 400, the training data's cut (open question 1).

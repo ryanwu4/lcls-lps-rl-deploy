@@ -47,6 +47,16 @@ SETPOINT_STAND_IN = {"ACCL:LI21:1:L1S_ADES": "ACCL:LI21:1:L1S_ADES:SETDATA_0",
                      "ACCL:LI21:180:L1X_ADES": 18.6, "ACCL:LI21:180:L1X_PDES": -165.0}
 
 
+TEST_POLICY = "lcls_smoke_linear_6knob"     # the six-knob layout the tests' actions and goals are written for
+
+
+@pytest.fixture(autouse=True)
+def test_policy(monkeypatch):
+    """The tests run on TEST_POLICY, whatever advise.POLICY's default (the policy picked for the machine)."""
+    from lcls_lps_deploy import advise
+    monkeypatch.setattr(advise, "POLICY", TEST_POLICY)
+
+
 @pytest.fixture(autouse=True)
 def episodes_apart(monkeypatch):
     """Each use_goal() 2 ms after the last. Episode logs are named to the millisecond (episode_<HHMMSS_mmm>.jsonl);
