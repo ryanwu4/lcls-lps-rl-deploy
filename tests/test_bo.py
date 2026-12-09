@@ -72,7 +72,7 @@ def test_episode_bookkeeping(monkeypatch):
         return [dict(zip(START, last + (target - last) * j / 3)) for j in (1, 2, 3)]
 
     monkeypatch.setattr(bo, "candidates", candidates)
-    p = bo.Policy(MANIFEST, BUDGET, START)
+    p = bo.Policy(MANIFEST, BUDGET, START, {"objective": "cost"})      # the goal cost, to check against simplex.cost
     assert p.bounds == {pv: [v - b, v + b] for (pv, v), b in zip(START.items(), BUDGET)}
     e = bo.Episode(p, GOAL, reading(44.0))
     step = np.asarray(MANIFEST["action_step"])

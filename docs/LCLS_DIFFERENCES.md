@@ -23,7 +23,7 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 | `advise.use_goal("A", controller="es")` | `advise.use_goal("A", controller="bo")` | BO replaces ES |
 | `session.capture_test(seconds=10)`, `geometry_test(seconds)`, `peek_strip(background, seconds)`, `processing_test(bs, seconds)` | `capture_test(shots=10)`, `geometry_test(shots)`, `peek_strip(background, shots)`, `processing_test(bs, shots)` | frames read one at a time |
 | `session.optics_test()` | — | FACET-only |
-| `es.SETTINGS["decay_rate"] = 1.0` | `bo.SETTINGS["objective"] = "mse_fwhm"` (an option) | ES is gone |
+| `es.SETTINGS["decay_rate"] = 1.0` | `bo.SETTINGS["objective"] = "cost"` (an option; `mse_fwhm` is the default) | ES is gone |
 
 ## `pvs.py`
 
@@ -122,7 +122,7 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 | Its variables are the knobs' setpoint PVs (his VOCS names) in the box arm point ± the session's budget | the same box and budget as the MBRL arm; his 2026-03-23 box (0.4–6 units wide) was about that day's operating point, which moves between shifts | BO fairness |
 | Each interpolated point is one proposal and the reading there one row of data; the same shots per step, readings, write limits and ledger as MBRL | his `X.step()` evaluates each of the three points | Zihan, BO fairness |
 | Its first rows are the start read 3 times | his notebook's printed initial points (three equal ones); his 2_mse_lat run started from three different points near the start | Zihan, choice (open question) |
-| Its default objective is the goal cost (the training reward's goal part, as simplex's); his `x_fwhm`, `y_fwhm` and `mse_fwhm` are options (`bo.SETTINGS["objective"]`) | the same objective as MBRL for a fair comparison; his width objectives from the same reading | BO fairness, Zihan |
+| Its default objective is his `mse_fwhm` (the px distance from the goal's two FWHMs, as in his notebook); the goal cost (`cost`, the training reward's goal part), `x_fwhm` and `y_fwhm` are options (`bo.SETTINGS["objective"]`) | DECIDED by Ryan 12-08: match the existing BO objective. The FWHMs are his `calculate_fwhm` (2 px smoothing, half of the highest peak) on the same reading | Ryan, Zihan |
 | Validation: `tests/test_bo_xopt.py` (where Xopt is) checks our generator's settings field by field against his dump's, our candidates against his notebook setup's given the same data, VOCS and torch seed (to 1e-9 of the box), and our closeness to his recorded candidates (best of 4 seeds within 5 % of the box); `tests/test_processing.py` that our reading path's FWHMs and `mse_fwhm` (and his `mse_img`) on his stored objective frames are his recorded values (to 1e-9; 1e-5 for `mse_fwhm`, his target being float32) | Ryan's request (12-08). His history can't be reproduced exactly: the acquisition's optimiser starts from torch's random points, unseeded in his runs, stops at `max_time`, and ran on his torch and botorch versions; his dump has four rows per evaluation | — |
 | `simplex.py` works for any number of knobs and holds `cost()`; its `REACHED` is 1e-6 | ES's module held the cost; no L2 dead zone at LCLS | choice |
 | `es.py` goes, and its tests | its dither is for two controls, tuned in FACET's deploy simulation; BO is LCLS's baseline | — |
@@ -197,7 +197,7 @@ Not taken, and why:
 4. **`TCAV_ON` = 20** (the archive's on amplitude 45–60, units not recorded); whether a stale XTCAV name could answer with an old value.
 5. **The camera ROI**: none of its ROI or orientation PVs is in the archive, so none is read; if ops change the ROI or binning, the image is no longer 1024 × 1024 and every frame reads "no beam". Its PVs, if Ryan wants them checked, need names from the IOC.
 6. **The read interval** (`acquire.EVERY_S` = 1 s) and whether the camera's image PV publishes distinct frames at that rate; whether its timestamps carry the pulse ID.
-7. **BO**: its objective on the day (the goal cost, or his `mse_fwhm`); its initial points (the start three times, or three random points near it as in his 2_mse_lat run); `n_init` 3; unseeded on the day.
+7. **BO**: its objective on the day: DECIDED by Ryan 12-08, his `mse_fwhm` (the default now). Still open: its initial points (the start three times, or three random points near it as in his 2_mse_lat run); `n_init` 3; unseeded on the day.
 8. **The return-trial detune**: all the policy's knobs together at a quarter to a half of each default budget (FACET's rule), or along the strong direction only (L2 φ, L1S φ).
 9. **The records directory** on lcls-srv01 (`TWOBUNCH_DATA`), and its free space (about 5 MB a step with the raw frames).
 10. **The ACR environment on lcls-srv01**: whether it is the one Zihan's notebook ran in (python 3.12, Xopt 2.7.0), and its versions against the pins (`check_env()`).
@@ -206,6 +206,7 @@ Not taken, and why:
 13. **The package name**: DECIDED by Ryan 12-08: `lcls_lps_deploy` (pixi project `lcls-lps-deploy`).
 
 ## Decisions recorded
+- 12-08, Ryan: BO's objective is his existing `mse_fwhm` (open question 7); no Gauss-Newton arm on the machine (it stays in simulation); the policy is chosen in the paired simulation on the machine-like plants, with the flipped-sign plants as a floor.
 - 12-08, Ryan: the peak cut stays at 400, the training data's cut (open question 1).
 - 12-08, Ryan: the package is `lcls_lps_deploy` (pixi project `lcls-lps-deploy`); every `twobunch_deploy` import and call is renamed (open question 13). This is the one deliberate naming difference from FACET.
 - 12-08 (review): a reading whose widths leave the policy's trained window (its manifest's `envelope.window_px`) is a beam-state hold (`advise.TRAINED_WINDOW`), as the training env holds such a step; with no window in the manifest nothing changes. FACET has no equivalent (its readings had no upper width limit to train against).
