@@ -6,6 +6,8 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 
 ## Kept as FACET's
 
+- **The records' layout**: FACET's per-stage folders (`<date>_S1` … `_S9`, `<date>_V2`), as at its 12-03/04 beamtime: the fork is from FACET's main 63a1bbe, before its one-folder-per-shift change (FACET PR #27, open). The MD is one daytime shift, so the midnight split doesn't arise; pull the whole day (`'<date>_*'`) so no folder is left out. Porting PR #27 conflicts in 25 files here (the package rename and the LCLS edits): after the MD, together with FACET's merge.
+
 - **The package name, `lcls_lps_deploy`, and `TWOBUNCH_DATA`.** Every import and notebook cell reads as at FACET (`from lcls_lps_deploy import actuate, advise, plan, session`), and `git diff main..lcls` shows the files changed in place rather than renamed. A rename is one mechanical commit if Ryan wants it (choice).
 - The module layout, the call sequence of a session, the stage folders (`<date>_S1` ... `_S9`, `_V2`), the record and ledger formats, `arm()` / budget / step setting / ledger / `undo_all()` / the lock / `held_interrupt()` / `external`, shadow mode, the approved cycle, `run()` and its stops, goals and their store, the beam-state alert, the plan's blocks, holds and watches, the monitor's views, the dead-kernel recovery. `controller.py` but for its reading's names.
 - pixi, its lock and its pins (FACET's facet-srv01 versions: python 3.12.11, numpy 2.4.6, scipy 1.16.0, matplotlib 3.10.3, pyepics 3.5.8, epics-base 7.0.3.1); p4p stays in the environment for the flight sim, though the package no longer imports it.
