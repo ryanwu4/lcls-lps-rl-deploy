@@ -7,6 +7,7 @@ and undo underneath.
   hold(...)    one controller holding a goal for 30 min (armed at the console's HOLD_BUDGET, the trial limits)
   watch(...)   the same, disarmed, for stretches with ops' bunch-length feedbacks on (shadow proposals, nothing
                written)
+  new_goal(...) a fresh goal where the beam is (steps until 3 are valid): before every hold, as block() records its goal
   scan(...)    the morning's one-knob scan (L2 phase +-0.5 deg in 0.1 deg moves), then undo_all() and the day check
                on it (tools/day_check.py), for advise.load_day_check() and the L2-sign guard
 
@@ -65,7 +66,7 @@ def block(background, goal: str = "return", shots: int = session.SHOTS, controll
         detune["L2_P"] = -np.sign(detune["L1S_P"]) * abs(detune["L2_P"])
     order = [str(c) for c in rng.permutation(list(controllers))]
     block_id = datetime.datetime.now().isoformat(timespec="seconds")   # the block's trials share it (monitor.py)
-    _record_goal(background, goal, shots)
+    new_goal(background, goal, shots)
     print(f"block on goal {goal}: detune {', '.join(f'{k} {d:+.3f}' for k, d in detune.items())}; order {order}")
     done = []
     for controller in order:
@@ -100,8 +101,8 @@ def hold(background, goal: str = "A", controller: str = "mbrl", minutes: float =
     at its end: holds follow one another from where the last left the beam, and undo_all() or keep is the crew's call at
     the end. Returns its plan-log line."""
     if not actuate.state()["armed"]:
-        raise RuntimeError("hold() needs an armed session: actuate.arm(name, budget=HOLD_BUDGET, kinds=KINDS); "
-                           "watch() is the one that runs disarmed")
+        raise RuntimeError("hold() needs an armed session: actuate.arm(name, budget=HOLD_BUDGET, "
+                           "step_scale=STEP_SCALE, kinds=KINDS); watch() is the one that runs disarmed")
     return _hold("hold", background, goal, controller, minutes, shots)
 
 
@@ -169,8 +170,10 @@ class _safe:
             from err
 
 
-def _record_goal(background, goal, shots) -> None:
-    """Steps until GOAL_READINGS of them are valid (at most RETRIES more steps), then record_goal(goal) from those."""
+def new_goal(background, goal: str = "A", shots: int = session.SHOTS) -> None:
+    """A fresh goal `goal` from the beam as it is: steps until GOAL_READINGS of them are valid (at most RETRIES more
+    steps), then advise.record_goal(goal) from those. block() records its goal this way; the console runs it before
+    every hold (Ryan 12-09, as at FACET from 12-03 evening)."""
     first = len(advise._readings)
     for _ in range(advise.GOAL_READINGS + RETRIES):
         _step(background, shots)
