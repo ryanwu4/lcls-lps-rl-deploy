@@ -10,7 +10,7 @@ from test_actuate import armed, fresh, lines  # noqa: F401 (fixtures)
 from test_advise import clean, fake, start  # noqa: F401 (clean: autouse)
 from lcls_lps_deploy import actuate, advise, controller, pvs, simplex
 
-MANIFEST = controller.Policy(advise.POLICY).manifest
+MANIFEST = controller.Policy("lcls_smoke_linear_6knob").manifest
 GOAL = {"time_fwhm_px": 40.0, "energy_fwhm_px": 20.0}
 FIRST = [[0.5, 0.5], [0.75, 0.5], [0.5, 0.7]]
 # Xopt 2.7.0's NelderMeadGenerator in the box [-1, 1]^2 from the simplex FIRST: its points for three costs (generated

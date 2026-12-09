@@ -3,12 +3,14 @@ with each (conftest.py). They run only where those data are."""
 import json
 import time
 from collections import Counter
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-from conftest import BACKGROUND, NOT_SERVED, TCAV_STAND_IN, background, needs_lcls, served, snapshots
-from lcls_lps_deploy import actuate, pvs, screen, session
+from conftest import BACKGROUND, LABEL, NOT_SERVED, TCAV_STAND_IN, background, needs_lcls, served, snapshots
+from test_actuate import armed, fresh  # noqa: F401 (fixtures)
+from lcls_lps_deploy import acquire, actuate, machine, pvs, screen, session
 
 EVERY_S = 0.25          # the soft IOC publishes at 5 Hz
 
@@ -50,6 +52,46 @@ def test_step(replay, records):
     assert rec["per_frame"]["rejected"] == [s["rejected"] for s in expected.shots]
     np.testing.assert_allclose(saved["median_kept"], expected.median)
     assert json.loads(open(r.path).read())["valid"]
+    # every frame also in Zihan's notebook format, labelled with the PVs read right after it (pvs.SNAPSHOT)
+    shots = sorted(Path(r.path).parent.joinpath("shots").glob("values_*_data.npy"),
+                   key=lambda f: int(f.name.split("_")[-2]))
+    files = [np.load(f, allow_pickle=True).item() for f in shots]
+    assert len(files) == rec["frames"] and all(np.array_equal(d[pvs.CAMERA], f) for d, f in zip(files, saved["frames"]))
+    assert all(set(d) == {*LABEL, pvs.CAMERA} for d in files)
+    assert set(rec["per_frame"]["label"][0]) == set(LABEL)
+    assert all(min(v[name] for v in values) <= d[name] <= max(v[name] for v in values) for d in files
+               for name in ("ACCL:LI22:1:PDES", "ACCL:LI21:1:L1S_P"))
+
+
+@needs_lcls
+def test_scan(armed, monkeypatch):     # noqa: F811
+    """plan.scan(): a step at the arm point and after each move (here +-0.3 deg in 0.15 deg: 7 steps), the setpoints
+    back at the arm point after, and the day check on the scan's own shots: 7 evaluations, the scanned knob moved."""
+    from conftest import FULL_LABEL
+    from lcls_lps_deploy import plan
+    start, _, _ = armed
+    monkeypatch.setattr(pvs, "SNAPSHOT", FULL_LABEL)
+    monkeypatch.setattr(acquire, "EVERY_S", EVERY_S)
+    path = plan.scan(zihans(), span=0.3, step=0.15, shots=2)          # a full step (0.5 deg) or more counts as moved
+    out = json.loads(path.read_text())
+    assert out["summary"]["evaluations"] == 7 and out["response"]["moved"] == ["L2_P"]
+    assert all(abs(machine.get(n) - start[n]) < 1e-9 for n in start)
+
+
+@needs_lcls
+def test_day_check_reads_our_steps(replay, records, monkeypatch):
+    """With the full label (every number pvs.SNAPSHOT names), a step's shot files read in tools/day_check.py as one
+    evaluation with the step's own reading: our records and Zihan's go through the same tools."""
+    import importlib.util
+    from conftest import FULL_LABEL
+    monkeypatch.setattr(pvs, "SNAPSHOT", FULL_LABEL)
+    replay()
+    r = session.step(zihans(), shots=3, every_s=EVERY_S)
+    spec = importlib.util.spec_from_file_location("day_check", Path(__file__).parents[1] / "tools" / "day_check.py")
+    day_check = importlib.util.module_from_spec(spec); spec.loader.exec_module(day_check)
+    rows = day_check.evaluations(Path(r.path).parent / "shots", background())
+    assert len(rows) == 1 and rows[0]["kept"] == r.record["kept"]
+    assert rows[0]["reading"] == pytest.approx(r.record["reading"])
 
 
 @needs_lcls

@@ -422,16 +422,16 @@ def test_propose_from_a_real_step(replay, monkeypatch):
 
 @needs_lcls
 def test_run_until_the_budget_is_used_up(armed, monkeypatch):     # noqa: F811
-    """Unattended at full scale on L1S and L2 phase, which reach their budgets (2 deg) after 4 writes of 0.5 deg; the
+    """Unattended at full scale on L1S and L2 phase, which reach their budgets (1 deg) after 2 writes of 0.5 deg; the
     next proposal is clipped to 0 on every knob and the run stops there, leaving it undecided."""
     _, ledger, _ = armed
     start(monkeypatch, *[fake() for _ in range(6)])
     monkeypatch.setattr(advise.policy(), "act", lambda inputs: np.array([0.0, 1.0, 0.0, 0.0, 0.0, 1.0]))
     assert advise.run(None) == "the budget used up on every knob"
     done = [e for e in lines(ledger)[1:] if e["state"] == "done"]
-    assert [e["kind"] for e in done] == ["L1S_P", "L2_P"] * 4
+    assert [e["kind"] for e in done] == ["L1S_P", "L2_P"] * 2
     log = [json.loads(line) for line in advise._episode["log"].read_text().splitlines()]
-    assert [d["decision"] for d in log if "applied" in d] == ["applied (unattended)"] * 4          # decision lines
+    assert [d["decision"] for d in log if "applied" in d] == ["applied (unattended)"] * 2          # decision lines
     assert advise._proposal["decision"] is None and log[-1]["reason"] == "the budget used up on every knob"
 
 
@@ -522,3 +522,21 @@ def test_a_reading_outside_the_trained_window_is_a_beam_state_hold(monkeypatch):
     assert advise.checks(inside)[advise.TRAINED_WINDOW] and advise.values(inside) is not None
     assert not advise.checks(outside)[advise.TRAINED_WINDOW] and advise.values(outside) is None
     assert advise.TRAINED_WINDOW.startswith(advise.BEAM_STATE)
+
+
+@needs_lcls
+def test_day_check_with_the_opposite_l2_sign_keeps_mbrl_shadow(armed, monkeypatch, tmp_path):     # noqa: F811
+    """A day check that found the time FWHM falling with L2 phase: apply() refuses an MBRL proposal (it stays
+    undecided, nothing is written); with the archived sign, or no day check, it applies."""
+    _, ledger, _ = armed
+    summary = {"l2_phase_time_fwhm_sign_ok": False, "step_setting": 0.5, "why": "test"}
+    (tmp_path / "day.json").write_text(json.dumps({"summary": summary}))
+    advise.load_day_check(tmp_path / "day.json")
+    start(monkeypatch, fake(41.0), fake(42.0))
+    monkeypatch.setattr(advise.policy(), "act", lambda inputs: np.array([0.0, 1.0, 0.0, 0.0, 0.0, 0.0]))
+    advise.propose()
+    with pytest.raises(RuntimeError, match="stay shadow"):
+        advise.apply()
+    assert [e for e in lines(ledger)[1:] if e["state"] == "done"] == []
+    monkeypatch.setattr(advise, "DAY_CHECK", {**summary, "l2_phase_time_fwhm_sign_ok": True})
+    assert advise.apply()["decision"] == "applied"

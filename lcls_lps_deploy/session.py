@@ -415,6 +415,27 @@ def tcav_test(seconds: float = 10) -> dict:
     return monitor_test("S4", "tcav_test", list(pvs.TCAV), seconds, required=[])
 
 
+def jsonable(label: dict | None) -> dict | None:
+    """A frame's label for a JSON record: its scalars (numpy ones as numbers); arrays (the timing pattern's 2800 values)
+    are only in the shot files (save_shots)."""
+    import numpy as np
+    if label is None:
+        return None
+    return {k: v.item() if isinstance(v, np.generic) else v for k, v in label.items() if np.ndim(v) == 0}
+
+
+def save_shots(folder: Path, frames: list) -> None:
+    """Every frame of a step in Zihan's notebook format: values_<time>_<k>_data.npy, k from 1, each a dict of the
+    frame's label (pvs.SNAPSHOT, read right after it) and the frame itself under pvs.CAMERA, so his tools and
+    tools/day_check.py read our steps as they read his evaluations."""
+    import numpy as np
+    from . import pvs
+    folder.mkdir(parents=True, exist_ok=True)
+    t = datetime.datetime.now().astimezone().replace(microsecond=0).isoformat()
+    for k, f in enumerate(frames, start=1):
+        np.save(folder / f"values_{t}_{k}_data.npy", {**(f.label or {}), pvs.CAMERA: f.data}, allow_pickle=True)
+
+
 def frame_arrays(capture) -> dict:
     """A capture's per-frame and per-update arrays, for an .npz."""
     return {"pulse_id": [f.pulse_id for f in capture.frames], "timestamp": [f.timestamp for f in capture.frames],
@@ -453,7 +474,7 @@ def tcav_on(tcav: dict) -> bool:
     return not answered or any(a > TCAV_ON for a in answered)
 
 
-def step(background: Background, shots: int = SHOTS, every_s: float | None = None) -> Reading:
+def step(background: Background, shots: int = SHOTS, every_s: float | None = None, shots_folder=None) -> Reading:
     """One measurement step. Waits until SETTLE_S after this process's last write (actuate), then reads frames every
     `every_s` until `shots` of them pass the shot cuts (acquire.capture, screen.accept), and reads them as the training
     data were read (screen.read_step) with `background`.
@@ -463,7 +484,8 @@ def step(background: Background, shots: int = SHOTS, every_s: float | None = Non
     reading and its checks, counts, the summary of each RF, XTCAV, bunch-length and beam PV over the capture
     (acquire.summarise), each slow PV (pvs.SLOW) read just before it (None if it didn't answer), timing, peak memory,
     and each frame's pulse ID, timestamp, rejection, crop centre and widths) and .npz (every frame read, raw, so the
-    processing can be redone offline with the background; every update; the median of the kept crops).
+    processing can be redone offline with the background; every update; the median of the kept crops); and every frame
+    with its label in Zihan's format (save_shots), in `shots_folder` (default: the record's folder's shots/).
     """
     import resource
     import numpy as np
@@ -504,8 +526,10 @@ def step(background: Background, shots: int = SHOTS, every_s: float | None = Non
                       "rejected": [s["rejected"] for s in per],
                       "centre": [[s["crop"].x, s["crop"].y] for s in per],
                       "edges": [list(s["crop"].edges) for s in per],
-                      "widths": [s["widths"] for s in per]}}
+                      "widths": [s["widths"] for s in per],
+                      "label": [jsonable(f.label) for f in capture.frames]}}
     path = save_record("S5", "step", record)
+    save_shots(Path(shots_folder) if shots_folder else path.parent / "shots", capture.frames)
     arrays = {"frames": np.stack([f.data for f in capture.frames]), **frame_arrays(capture)}
     if read.median is not None:
         arrays["median_kept"] = read.median

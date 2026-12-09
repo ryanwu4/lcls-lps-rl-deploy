@@ -35,7 +35,7 @@ def capture(shots: int, accept=None, every_s: float = EVERY_S) -> Capture:
     `missing`."""
     camera = machine.camera_settings()
     with machine.updates(MONITORED, required=[]) as updates:
-        frames = machine.frames(shots, every_s, accept)
+        frames = machine.frames(shots, every_s, accept, label=pvs.SNAPSHOT)
     return Capture(camera, frames, list(updates), tuple(updates.missing))
 
 

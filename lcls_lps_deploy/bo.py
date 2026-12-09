@@ -11,8 +11,8 @@ environment doesn't, and tests/test_bo.py checks this module against his setup w
 - the first N_INIT rows of data are the start, read N_INIT times (his evaluate_data of three equal points);
 - each candidate is reached in n_interpolate_points steps from the last point read (Xopt's interpolation), each step
   one proposal, a move that may take several writes (advise.apply()), and the reading there the next row of data.
-The objective, minimised: the goal cost (simplex.cost, the training reward's goal part) by default, or one of his
-width objectives (OBJECTIVES), from the same reading. Only a reading at the point asked for is a row of data: after a
+The objective, minimised: his mse_fwhm by default (Ryan 12-08: match the existing BO objective), or the goal cost
+(simplex.cost, the training reward's goal part) or his other width objectives (OBJECTIVES), from the same reading. Only a reading at the point asked for is a row of data: after a
 declined, expired or failed proposal BO asks for the same point again. A goal change starts its data again from where
 the beam is.
 """
@@ -26,7 +26,7 @@ from . import simplex
 # beta, which his dump records; n_init: his three equal initial points; seed: torch's, set before each generate (None:
 # unseeded, as in his runs).
 SETTINGS = {"beta": 2.0, "n_interpolate_points": 3, "max_time": 60, "use_low_noise_prior": False, "n_init": 3,
-            "objective": "cost", "seed": None}
+            "objective": "mse_fwhm", "seed": None}
 OBJECTIVES = ("cost", "x_fwhm", "y_fwhm", "mse_fwhm")
 REACHED = simplex.REACHED
 

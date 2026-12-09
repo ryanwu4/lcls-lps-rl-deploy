@@ -7,6 +7,8 @@ and undo underneath.
   hold(...)    one controller holding a goal for 30 min (armed at the trained maximum budget)
   watch(...)   the same, disarmed, for stretches with ops' bunch-length feedbacks on (shadow proposals, nothing
                written)
+  scan(...)    the morning's one-knob scan (L2 phase +-0.5 deg in 0.1 deg moves), then undo_all() and the day check
+               on it (tools/day_check.py), for advise.load_day_check() and the L2-sign guard
 
 Each trial is a line in the day's plan log (data/<date>_V2/plan_<HHMMSS>.jsonl, one per kernel): what was run, its
 episode log, why it stopped. Holds (no reading, or an unreadable one) are retried: RETRIES in a row in a block, and in a
@@ -19,8 +21,10 @@ undo_all() or keep is the crew's call.
 from __future__ import annotations
 
 import datetime
+import importlib.util
 import json
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -30,8 +34,8 @@ CONTROLLERS = ("mbrl", "bo", "none")                # a block's controllers: the
                                                     # by controllers=("mbrl", "simplex", "none")
 # Each block's detune per knob (pvs.WRITE's unit), drawn uniformly between these (the policy's knobs scaled together),
 # each knob's sign at random (FACET's rule: a quarter to a half of the default budget)
-DETUNE = {"L1S_A": (0.25, 0.5), "L1S_P": (0.5, 1.0), "L1X_A": (0.25, 0.5), "L1X_P": (0.75, 1.5), "L2_A": (5.0, 10.0),
-          "L2_P": (0.5, 1.0)}
+DETUNE = {"L1S_A": (0.25, 0.5), "L1S_P": (0.25, 0.5), "L1X_A": (0.25, 0.5), "L1X_P": (0.75, 1.5), "L2_A": (5.0, 10.0),
+          "L2_P": (0.25, 0.5)}
 PROPOSALS = 32                                      # per return trial, as at FACET
 HOLD_MINUTES = 30
 RETRIES = 20                                        # holds in a row before a block stops
@@ -151,6 +155,36 @@ def _record_goal(background, goal, shots) -> None:
             return
     raise RuntimeError(f"no goal {goal}: fewer than {advise.GOAL_READINGS} valid readings in "
                        f"{advise.GOAL_READINGS + RETRIES} steps")
+
+
+def scan(background, kind: str = "L2_P", span: float = 0.5, step: float = 0.1, shots: int = session.SHOTS) -> Path:
+    """The day check's one-knob scan (Ryan 12-08). Needs an armed session at its arm point. A step at the arm point,
+    then one after each move of `step` down to -`span` and up to +`span` (1 + 3 span/step steps), each step's shots in
+    Zihan's format in data/<date>_S5/scan_<HHMMSS>/; then undo_all(), and the day check on those shots, saved there
+    as day_check.json (load it with advise.load_day_check). Returns that file's path."""
+    state = actuate.state()
+    if not state["armed"] or any(abs(n) > 1e-6 for n in state["net"].values()):
+        raise RuntimeError("scan() needs an armed session at its arm point (net 0): arm(), or undo_all() first")
+    now = datetime.datetime.now()
+    folder = session.DATA / f"{now:%Y-%m-%d}_S5" / f"scan_{now:%H%M%S}"
+    n = int(round(span / step))
+    try:
+        for move in [0.0] + [-step] * n + [step] * (2 * n):
+            if move:
+                actuate.move(kind, move)
+            session.step(background, shots, shots_folder=folder)
+    finally:
+        actuate.undo_all()
+    spec = importlib.util.spec_from_file_location("day_check", Path(__file__).parents[1] / "tools" / "day_check.py")
+    day_check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(day_check)
+    rows = day_check.evaluations(folder, background.image)
+    response = day_check.response(rows)
+    summary = day_check.summary(rows, response)
+    path = folder / "day_check.json"
+    path.write_text(json.dumps({"summary": summary, "response": response, "evaluations": rows}, indent=1))
+    print(json.dumps(summary, indent=1))
+    return path
 
 
 def _valid_step(background, shots, minutes: float | None = None) -> None:

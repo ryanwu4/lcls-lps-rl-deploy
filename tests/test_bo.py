@@ -16,7 +16,7 @@ from test_advise import clean, fake, start  # noqa: F401 (clean: autouse)
 from lcls_lps_deploy import actuate, advise, bo, controller, pvs, simplex
 
 needs_dump = pytest.mark.skipif(not DUMP.exists(), reason=f"needs Zihan's Xopt dump {DUMP}")
-MANIFEST = controller.Policy(advise.POLICY).manifest
+MANIFEST = controller.Policy("lcls_smoke_linear_6knob").manifest
 GOAL = {"time_fwhm_px": 40.0, "energy_fwhm_px": 20.0}
 START = {pvs.WRITE[k]["pv"]: v for k, v in zip(pvs.WRITE, (105.6, -26.0, 18.6, -165.0, 5230.0, -37.2))}
 BUDGET = np.array([pvs.WRITE[k]["budget"] for k in pvs.WRITE])
@@ -72,7 +72,7 @@ def test_episode_bookkeeping(monkeypatch):
         return [dict(zip(START, last + (target - last) * j / 3)) for j in (1, 2, 3)]
 
     monkeypatch.setattr(bo, "candidates", candidates)
-    p = bo.Policy(MANIFEST, BUDGET, START)
+    p = bo.Policy(MANIFEST, BUDGET, START, {"objective": "cost"})      # the goal cost, to check against simplex.cost
     assert p.bounds == {pv: [v - b, v + b] for (pv, v), b in zip(START.items(), BUDGET)}
     e = bo.Episode(p, GOAL, reading(44.0))
     step = np.asarray(MANIFEST["action_step"])

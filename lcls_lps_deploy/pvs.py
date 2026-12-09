@@ -119,12 +119,15 @@ MONITOR = {"charge": "TORO:CLTH:108:TMIT",
 # 0.25-0.5 deg are reasonable; large amplitude steps can trip MPS (the LEMs are mismatched at the new energy), so the
 # amplitudes' limits wait for his numbers (docs/LCLS_DIFFERENCES.md, open questions).
 WRITE = {"L1S_A": {"pv": "ACCL:LI21:1:L1S_ADES", "unit": "MeV", "step": 0.5, "budget": 1.0},
-         "L1S_P": {"pv": "ACCL:LI21:1:L1S_PDES", "unit": "deg", "step": 0.5, "budget": 2.0},
+         "L1S_P": {"pv": "ACCL:LI21:1:L1S_PDES", "unit": "deg", "step": 0.5, "budget": 1.0},
          "L1X_A": {"pv": "ACCL:LI21:180:L1X_ADES", "unit": "MeV", "step": 0.5, "budget": 1.0},
          "L1X_P": {"pv": "ACCL:LI21:180:L1X_PDES", "unit": "deg", "step": 0.5, "budget": 3.0},
          "L2_A": {"pv": "ACCL:LI22:1:ADES", "unit": "MeV", "step": 5.0, "budget": 20.0},
-         "L2_P": {"pv": "ACCL:LI22:1:PDES", "unit": "deg", "step": 0.5, "budget": 2.0}}
+         "L2_P": {"pv": "ACCL:LI22:1:PDES", "unit": "deg", "step": 0.5, "budget": 1.0}}
 STEP_SCALE = (0.3, 1.5)
+AMPLITUDE_STEP_SCALE = (0.1, 1.5)     # the amplitudes' safe step is known only on the day (Ryan 12-08): trained down to 0.1
+# Ryan 12-08: the session limits, the same for MBRL and BO: phases +-1 deg (L1X +-3 deg, the budgets above) and writes
+# of 0.25 deg: arm with step_scale 0.5 per kind; 1.0 (0.5 deg) only when tools/day_check.py says the day is shallow
 
 # PV name -> what it is
 READ: dict[str, str] = {
@@ -133,3 +136,22 @@ READ: dict[str, str] = {
     **{name: f"XTCAV screen {what}" for name, what in CAMERA_SETTINGS.items()},
     **{name: f"{what}" for name, what in {**TCAV, **RF, **BLEN, **BEAM, **SLOW}.items()},
 }
+
+# Each shot's label, as Zihan's notebook takes it (evaluate_LPS_nn_new's pvname_list): every PV read once right after
+# the frame, saved with it as his values_<time>_<k>_data.npy (session.step). His two images are left out: the XTCAV
+# frame is the one read (saved under CAMERA), and the injector camera's image (CAMR:IN20:186:IMAGE) is not a label.
+SNAPSHOT = [
+    "CAMR:IN20:186:RESOLUTION", "FBCK:FB04:LG01:A5P2_S", "PATT:SYS1:1:NSECHSTBR", "TCAV:DMP0:360:0:FB_FAST_PACTCUHBR",
+    "TCAV:DMP0:360:0:FB_FAST_AACTCUHBR", "OTRS:DMPH:695:Image:TimeStamp_RBV", "OTRS:DMPH:695:YRMS",
+    "FBCK:FB04:LG01:A4P4_S", "SIOC:SYS0:ML04:AO401", "ACCL:LI22:1:A_SUM", "SIOC:SYS0:ML01:AO971",
+    "CBLM:UNDS:2610:I1_LOSS", "OTRS:DMPH:695:RESOLUTION", "ACCL:LI21:180:L1X_A", "OTRS:DMPH:695:Image:UniqueId_RBV",
+    "FBCK:FB04:LG01:S3DES", "ACCL:LI21:1:L1S_PDES:SETDATA_0", "ACCL:LI22:1:ADES:SETDATA_0", "ACCL:LI21:1:L1S_P",
+    "PATT:SYS1:1:SECHSTBR", "OTRS:DMPH:695:Y", "ACCL:LI22:1:PDES", "OTRS:DMPH:695:Image:ArraySize0_RBV",
+    "TORO:CLTH:108:TMIT", "ACCL:LI22:1:ADES", "BPMS:LI24:801:X", "BLEN:LI21:265:AIMAXCUHBR", "SIOC:SYS0:ML04:AO403",
+    "FBCK:FB04:LG01:A5P3_S", "FBCK:FB04:LG01:A4P1_S", "FBCK:FB04:LG01:A5P1_S", "ACCL:LI21:1:L1S_A",
+    "CAMR:IN20:186:N_OF_ROW", "OTRS:DMPH:695:Image:ArraySize1_RBV", "OTRS:DMPH:695:Image:TimeStampStr",
+    "ACCL:LI21:180:L1X_P", "LION:LI24:708:VACT", "OTRS:DMPH:695:SUM", "OTRS:DMPH:695:X", "FBCK:FB04:LG01:A4P2_S",
+    "BLEN:LI24:886:BIMAXCUHBR", "OTRS:DMPH:695:RESOLUTION.EGU", "CAMR:IN20:186:N_OF_COL", "FBCK:FB04:LG01:A5P4_S",
+    "ACCL:LI22:1:PDES:SETDATA_0", "FBCK:FB04:LG01:A4P3_S", "FBCK:FB04:LG01:S5DES", "ACCL:LI21:1:L1S_ADES:SETDATA_0",
+    "OTRS:DMPH:695:XRMS", "GDET:FEE1:361:ENRC", "ACCL:LI22:1:P_SUM"]
+READ.update({name: "per-shot label (Zihan's pvname_list)" for name in SNAPSHOT if name not in READ})

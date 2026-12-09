@@ -25,6 +25,7 @@ class Frame(NamedTuple):
     timestamp: float    # EPICS timestamp of the frame, POSIX seconds
     received: float     # when the read returned it, POSIX seconds on this host
     data: np.ndarray    # the flat array as published; screen.crop reshapes it
+    label: dict | None = None   # pvs.SNAPSHOT read once right after the frame (None per PV that didn't answer)
 
 
 class Update(NamedTuple):
@@ -34,7 +35,7 @@ class Update(NamedTuple):
     value: float
 
 
-def frames(n: int, every_s: float, accept=None) -> list[Frame]:
+def frames(n: int, every_s: float, accept=None, label: list[str] | None = None) -> list[Frame]:
     """Distinct frames of the XTCAV screen, read one at a time `every_s` apart, until `n` of them pass `accept` (a
     function of the flat array; every frame passes if None), or after READS_PER_FRAME x n reads. Returns every distinct
     frame read, passed or not: with no beam fewer than n pass.
@@ -44,9 +45,18 @@ def frames(n: int, every_s: float, accept=None) -> list[Frame]:
     stopped gives one frame, its last, which is old (compare received and timestamp). The data too, as this camera's
     timestamps aren't checked yet (capture_test). Single reads, not a monitor: a frame is 2 MB, published at up to the
     beam rate (at FACET a camera monitor left subscribed piled up 40 GB, 12-03).
+
+    `label`: PVs read once right after each distinct frame, as Zihan's notebook labels a shot (pvs.SNAPSHOT); they
+    connect once, within 1 s, and one that doesn't connect or answer reads None.
     """
+    if set(label or []) - set(pvs.READ):
+        raise ValueError(f"not in pvs.READ: {sorted(set(label) - set(pvs.READ))}")
     got, passed, last = [], 0, None
     pv = epics.PV(pvs.CAMERA, auto_monitor=False)
+    labels = [epics.PV(name, auto_monitor=False) for name in label or []]
+    deadline = time.time() + 1.0
+    for p in labels:
+        p.wait_for_connection(timeout=max(deadline - time.time(), 0.01))
     try:
         for i in range(READS_PER_FRAME * n):
             if passed >= n:
@@ -59,10 +69,15 @@ def frames(n: int, every_s: float, accept=None) -> list[Frame]:
             if last is not None and meta["timestamp"] == last[0] and np.array_equal(meta["value"], last[1]):
                 continue
             last = meta["timestamp"], meta["value"]
-            got.append(Frame(meta["nanoseconds"] & 0x1ffff, meta["timestamp"], time.time(), meta["value"]))
+            received = time.time()
+            snapshot = {p.pvname: p.get(timeout=0.5, use_monitor=False) if p.connected else None for p in labels}
+            got.append(Frame(meta["nanoseconds"] & 0x1ffff, meta["timestamp"], received, meta["value"],
+                             snapshot if label else None))
             passed += accept is None or bool(accept(meta["value"]))
     finally:    # also on an interrupt
         pv.disconnect()
+        for p in labels:
+            p.disconnect()
     return got
 
 

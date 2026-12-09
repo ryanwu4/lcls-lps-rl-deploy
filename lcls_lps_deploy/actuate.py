@@ -51,7 +51,7 @@ def arm(name: str, budget: dict | None = None, step_scale: dict | None = None, e
         kinds: list | None = None) -> dict:
     """Arm this process to write `kinds` (default all of pvs.WRITE's; the console passes the policy's), as `name`, with
     the session's `budget` (net move per kind, in its unit; default pvs.WRITE's) and `step_scale` (per kind, within
-    pvs.STEP_SCALE; default 1): the largest write is pvs.WRITE's step times it. FACET's order, `kinds` last. Take the lock, check that no feedback writes the kinds' setpoints (no
+    pvs.STEP_SCALE, pvs.AMPLITUDE_STEP_SCALE for the amplitudes; default 1): the largest write is pvs.WRITE's step times it. FACET's order, `kinds` last. Take the lock, check that no feedback writes the kinds' setpoints (no
     update in QUIET_S), read the starting setpoints and open a ledger with them and the session's limits as its first
     line, which is returned.
 
@@ -71,8 +71,9 @@ def arm(name: str, budget: dict | None = None, step_scale: dict | None = None, e
             or set(external) - set(kinds):
         raise ValueError(f"kinds take {list(pvs.WRITE)}; budget, step_scale and external take the armed kinds {kinds}")
     scale = {k: float((step_scale or {}).get(k, 1.0)) for k in kinds}
-    if not all(pvs.STEP_SCALE[0] <= v <= pvs.STEP_SCALE[1] for v in scale.values()):
-        raise ValueError(f"step setting {scale} outside {pvs.STEP_SCALE}")
+    allowed = {k: pvs.AMPLITUDE_STEP_SCALE if k.endswith("_A") else pvs.STEP_SCALE for k in kinds}
+    if not all(allowed[k][0] <= v <= allowed[k][1] for k, v in scale.items()):
+        raise ValueError(f"step setting {scale} outside {pvs.STEP_SCALE} (amplitudes {pvs.AMPLITUDE_STEP_SCALE})")
     budget = {k: float((budget or {}).get(k, pvs.WRITE[k]["budget"])) for k in kinds}
     write = {k: {"step": pvs.WRITE[k]["step"] * scale[k], "budget": budget[k]} for k in kinds}
     if lock_path().exists():

@@ -114,15 +114,18 @@ def test_a_phases_only_session(fresh):
 @needs_lcls
 def test_session_settings(fresh):
     """arm() takes the session's budget and step setting: the largest write is the 1x step times the setting, the net
-    move stays within the budget, and both are in the ledger's first line. A setting outside pvs.STEP_SCALE, or an
+    move stays within the budget, and both are in the ledger's first line. A setting outside pvs.STEP_SCALE (for an
+    amplitude pvs.AMPLITUDE_STEP_SCALE), or an
     unknown kind, is refused. A session armed smaller can't undo a larger one's writes, and says how large to arm."""
     with pytest.raises(ValueError, match="outside"):
         actuate.arm("test", step_scale={"L2_P": 1.6})
+    with pytest.raises(ValueError, match="outside"):
+        actuate.arm("test", step_scale={"L2_P": 0.1})             # a phase: 0.3 at least; an amplitude: 0.1
     with pytest.raises(ValueError, match="kinds"):
         actuate.arm("test", budget={"l1s_phase_deg": 1.0})
     first = actuate.arm("test", budget={"L1S_P": 0.5}, step_scale={"L2_P": 1.5, "L1X_A": 0.3})
     assert first["write"]["L1S_P"] == {"step": 0.5, "budget": 0.5}
-    assert first["write"]["L2_P"] == {"step": pytest.approx(0.75), "budget": 2.0}
+    assert first["write"]["L2_P"] == {"step": pytest.approx(0.75), "budget": pvs.WRITE["L2_P"]["budget"]}
     assert first["write"]["L1X_A"]["step"] == pytest.approx(0.15)
     assert first["step_scale"]["L2_P"] == 1.5 and actuate.state()["write"] == first["write"]
     actuate.move("L2_P", 0.75)

@@ -39,7 +39,7 @@ import numpy as np
 
 from . import actuate, bo, controller, machine, pvs, screen, session, simplex
 
-POLICY = "lcls_smoke_linear_6knob"
+POLICY = "lcls_ph7_trim_s1"          # the 12-08 pick (phases); the 6-knob one: lcls_all5_s0_seed0
 # Policies that are stand-ins, not controllers for the machine: pre_shift() and use_goal() say so
 STAND_IN = {"lcls_smoke_linear_6knob": "a smoke-test export (BPTT on the linear plant), not the machine's controller"}
 GOAL_READINGS = 3       # record_goal() averages this many valid readings
@@ -54,6 +54,7 @@ BEAM_STATE = ("beam off the screen edges", "widths above the training cut", TRAI
                         # acquisition faults. A hold is a beam-state hold only if the step had its beam (its beam check
                         # passed): with no beam the others fail too, and a beam trip isn't our moves.
 ACQUISITION_ERRORS = (TimeoutError, session.NoFrames)  # a step that raises one of these is an acquisition hold in run()
+DAY_CHECK = None        # today's tools/day_check.py summary (load_day_check()); None: not loaded, the sign guard is off
                         # (a camera readback that didn't answer, no frames): no reading, take another step
 
 _policy: controller.Policy | None = None
@@ -191,6 +192,24 @@ def remove_goal(name: str) -> None:
     _save_goals(goals)
 
 
+def load_day_check(path) -> dict:
+    """Load today's tools/day_check.py result (its --out file) as DAY_CHECK. If it found the time FWHM falling with L2
+    phase, the opposite of all 8 archived days and of what the policy was chosen on, apply() refuses MBRL proposals:
+    they stay shadow (Ryan 12-08). BO, simplex and no action are not affected."""
+    global DAY_CHECK
+    DAY_CHECK = json.loads(Path(path).read_text())["summary"]
+    said = {True: "as on the archived days", False: "OPPOSITE: MBRL stays shadow", None: "not measured"}
+    print(f"day check: L2-phase sign {said[DAY_CHECK['l2_phase_time_fwhm_sign_ok']]}; "
+          f"step setting {DAY_CHECK['step_setting']} ({DAY_CHECK['why']})")
+    return DAY_CHECK
+
+
+def _sign_guard(controller: str) -> None:
+    if controller == "mbrl" and DAY_CHECK is not None and DAY_CHECK.get("l2_phase_time_fwhm_sign_ok") is False:
+        raise RuntimeError("the day check found the time FWHM falling with L2 phase (opposite to every archived day): "
+                           "MBRL proposals stay shadow (advise.DAY_CHECK)")
+
+
 def use_goal(name: str, controller: str = "mbrl") -> dict:
     """Start an episode on goal `name` (from the goal store) from the latest reading, which must be valid and taken
     with no write since: the policy's inputs with no history, as training's reset. Prints when the goal was recorded:
@@ -225,6 +244,8 @@ def use_goal(name: str, controller: str = "mbrl") -> dict:
     actuate.episode = name
     if controller == "mbrl" and POLICY in STAND_IN:
         print(f"policy {POLICY}: {STAND_IN[POLICY]}")
+    if controller == "mbrl" and DAY_CHECK is None:
+        print("no day check loaded (load_day_check()): the L2-sign guard is off")
     print(f"goal {name}, recorded {goal['time']}: "
           + ", ".join(f"{g['key']} {goal[g['key']]:.1f}" for g in policy().manifest["goals"]))
     return _log({"goal": name, "goal_record": goal, "kinds": kinds(), "goals": policy().manifest["goals"],
@@ -353,6 +374,7 @@ def apply(unattended: bool = False) -> dict:
     p = _undecided()
     if not actuate.state()["armed"]:
         raise RuntimeError("not armed: the proposal stays undecided (shadow)")
+    _sign_guard(_episode["controller"])
     got = np.zeros(len(kinds()))
     if time.time() - p["made"] > EXPIRE_S:
         _decide(p, "expired", got)
