@@ -9,7 +9,8 @@ import numpy as np
 import pytest
 
 from conftest import BACKGROUND, LABEL, NOT_SERVED, TCAV_STAND_IN, background, needs_lcls, served, snapshots
-from lcls_lps_deploy import actuate, pvs, screen, session
+from test_actuate import armed, fresh  # noqa: F401 (fixtures)
+from lcls_lps_deploy import acquire, actuate, machine, pvs, screen, session
 
 EVERY_S = 0.25          # the soft IOC publishes at 5 Hz
 
@@ -60,6 +61,21 @@ def test_step(replay, records):
     assert set(rec["per_frame"]["label"][0]) == set(LABEL)
     assert all(min(v[name] for v in values) <= d[name] <= max(v[name] for v in values) for d in files
                for name in ("ACCL:LI22:1:PDES", "ACCL:LI21:1:L1S_P"))
+
+
+@needs_lcls
+def test_scan(armed, monkeypatch):     # noqa: F811
+    """plan.scan(): a step at the arm point and after each move (here +-0.2 deg in 0.1 deg: 7 steps), the setpoints
+    back at the arm point after, and the day check on the scan's own shots: 7 evaluations, the scanned knob moved."""
+    from conftest import FULL_LABEL
+    from lcls_lps_deploy import plan
+    start, _, _ = armed
+    monkeypatch.setattr(pvs, "SNAPSHOT", FULL_LABEL)
+    monkeypatch.setattr(acquire, "EVERY_S", EVERY_S)
+    path = plan.scan(zihans(), span=0.2, step=0.1, shots=2)
+    out = json.loads(path.read_text())
+    assert out["summary"]["evaluations"] == 7 and out["response"]["moved"] == ["L2_P"]
+    assert all(abs(machine.get(n) - start[n]) < 1e-9 for n in start)
 
 
 @needs_lcls

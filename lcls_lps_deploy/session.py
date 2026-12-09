@@ -474,7 +474,7 @@ def tcav_on(tcav: dict) -> bool:
     return not answered or any(a > TCAV_ON for a in answered)
 
 
-def step(background: Background, shots: int = SHOTS, every_s: float | None = None) -> Reading:
+def step(background: Background, shots: int = SHOTS, every_s: float | None = None, shots_folder=None) -> Reading:
     """One measurement step. Waits until SETTLE_S after this process's last write (actuate), then reads frames every
     `every_s` until `shots` of them pass the shot cuts (acquire.capture, screen.accept), and reads them as the training
     data were read (screen.read_step) with `background`.
@@ -484,7 +484,8 @@ def step(background: Background, shots: int = SHOTS, every_s: float | None = Non
     reading and its checks, counts, the summary of each RF, XTCAV, bunch-length and beam PV over the capture
     (acquire.summarise), each slow PV (pvs.SLOW) read just before it (None if it didn't answer), timing, peak memory,
     and each frame's pulse ID, timestamp, rejection, crop centre and widths) and .npz (every frame read, raw, so the
-    processing can be redone offline with the background; every update; the median of the kept crops).
+    processing can be redone offline with the background; every update; the median of the kept crops); and every frame
+    with its label in Zihan's format (save_shots), in `shots_folder` (default: the record's folder's shots/).
     """
     import resource
     import numpy as np
@@ -528,7 +529,7 @@ def step(background: Background, shots: int = SHOTS, every_s: float | None = Non
                       "widths": [s["widths"] for s in per],
                       "label": [jsonable(f.label) for f in capture.frames]}}
     path = save_record("S5", "step", record)
-    save_shots(path.parent / "shots", capture.frames)
+    save_shots(Path(shots_folder) if shots_folder else path.parent / "shots", capture.frames)
     arrays = {"frames": np.stack([f.data for f in capture.frames]), **frame_arrays(capture)}
     if read.median is not None:
         arrays["median_kept"] = read.median
