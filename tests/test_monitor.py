@@ -1,6 +1,6 @@
-"""monitor.py, the monitor notebook's views (12-02): trials, scores and figures read back from the records the console's
-calls write (advise's episode logs and plan's lines, made here unarmed with stand-in readings); the write lock's status;
-the newest step's figure and the session's health from a real step on the soft IOC."""
+"""monitor.py, the monitor notebook's views: trials, scores and figures read back from the records the console's calls
+write (advise's episode logs and plan's lines, made here unarmed with stand-in readings); the write lock's status; the
+newest step's figure and the session's health from a real step on the soft IOC."""
 import datetime
 import itertools
 import json
@@ -10,69 +10,75 @@ import matplotlib
 import numpy as np
 import pytest
 
-from conftest import daq, needs_daq, pil_crop
+from conftest import BACKGROUND, needs_lcls
 from test_advise import clean, fake, feed  # noqa: F401 (clean: autouse)
-from twobunch_deploy import advise, monitor, plan, screen, session
+from twobunch_deploy import acquire, advise, bo, monitor, plan, pvs, session, simplex
 
 matplotlib.use("Agg")
-READINGS = {"mbrl": [170.0, 160.0, 152.0], "es": [180.0, 175.0, 170.0], "none": [190.0, 190.0, 190.0]}
+READINGS = {"mbrl": [48.0, 44.0, 41.0], "bo": [52.0, 50.0, 46.0], "none": [55.0, 55.0, 55.0]}
 
 
 @pytest.fixture(autouse=True)
 def short(monkeypatch):
     monkeypatch.setattr(plan, "_log_path", None)
     monkeypatch.setattr(monitor, "_steps", {})
+    monkeypatch.setattr(advise, "_arm_point", lambda: {w["pv"]: 0.0 for w in pvs.WRITE.values()})   # unarmed
+    monkeypatch.setattr(bo, "candidates", lambda bounds, rows, settings: [dict(rows[-1]) for _ in range(3)])
 
 
 def block(monkeypatch):
-    """Goal A at 150 um, then a block of three return trials (MBRL, ES, no action; 3 proposals each at READINGS),
-    run unarmed and logged by plan._trial as plan.block logs them; then a one-minute watch."""
-    feed(monkeypatch, *[fake(150.0) for _ in range(3)], *[fake(s) for c in READINGS for s in READINGS[c]],
-         *[fake(155.0) for _ in range(10)])
+    """Goal A at 40 px, then a block of three return trials (MBRL, BO, no action; 3 proposals each at READINGS), run
+    unarmed and logged by plan._trial as plan.block logs them; then a one-minute watch."""
+    feed(monkeypatch, *[fake(40.0) for _ in range(3)], *[fake(s) for c in READINGS for s in READINGS[c]],
+         *[fake(42.0) for _ in range(10)])
     for _ in range(3):
-        advise.step(None, 1100.0)
+        advise.step(None)
     advise.record_goal("A")
     for c in READINGS:
         advise.use_goal("A", c)
         log = str(advise._episode["log"])
-        stop = advise.run(None, 1100.0, schedule=[("A", 3)])
-        plan._trial("return", "A", c, log, stop, detune={"L1": 0.3, "L2": -0.45}, order=list(READINGS),
-                    block="2026-12-03T14:00:00")
+        stop = advise.run(None, schedule=[("A", 3)])
+        plan._trial("return", "A", c, log, stop, detune={"L1S_P": 0.5, "L2_P": -0.75}, order=list(READINGS),
+                    block="2026-12-10T14:00:00")
         advise.end_episode()
     clock = itertools.count(time.time(), 10.0)           # 10 s a call: a few steps in the watch's minute (from now:
                                                          # date.today() reads this clock too)
     monkeypatch.setattr(advise.time, "time", lambda: next(clock))
-    plan.watch(None, 1100.0, "A", "mbrl", minutes=1)
+    plan.watch(None, "A", "mbrl", minutes=1)
 
 
 def test_trials_scores_and_figures(monkeypatch, capsys):
-    """The block's trials come back in order with their proposals; each is scored as the deploy simulation scored
-    them (mean spacing error over its readings, fraction within 10 um); the figures draw; finished trials' figures,
-    the block's comparison and the table are saved once."""
+    """The block's trials come back in order with their proposals; each is scored by its readings' goal cost (mean,
+    fraction within WITHIN_COST); the figures draw; finished trials' figures, the block's comparison and the table are
+    saved once."""
     block(monkeypatch)
     tr = monitor.trials()
-    assert [(t["kind"], t["controller"]) for t in tr] == [("return", "mbrl"), ("return", "es"), ("return", "none"),
+    assert [(t["kind"], t["controller"]) for t in tr] == [("return", "mbrl"), ("return", "bo"), ("return", "none"),
                                                          ("watch", "mbrl")]
-    assert [p["spacing"] for p in tr[0]["proposals"]] == pytest.approx([20.0, 10.0, 2.0])
+    goals = advise.policy().manifest["goals"]
+    goal = advise._goals()["A"]
+    assert [p["time_fwhm_px"] for p in tr[0]["proposals"]] == pytest.approx([20.0, 10.0, 2.5])     # % error
+    costs = [[simplex.cost(fake(s).record["reading"], goal, goals) for s in READINGS[c]] for c in READINGS]
     scores = [monitor.score(t) for t in tr[:3]]
-    assert [s["mean_um"] for s in scores] == pytest.approx([32 / 3, 25.0, 40.0])
-    assert [s["within_10um"] for s in scores] == pytest.approx([2 / 3, 0.0, 0.0])
+    assert [s["mean"] for s in scores] == pytest.approx([np.mean(c) for c in costs])
+    assert [s["within"] for s in scores] == pytest.approx([np.mean(np.array(c) <= monitor.WITHIN_COST) for c in costs])
     assert len(monitor.table(tr)) == 4 and "watch" in capsys.readouterr().out
-    assert len(monitor.convergence().axes) == 5 and len(monitor.convergence(show=["spacing"]).axes) == 1
-    assert len(monitor.convergence(controller="es").axes[0].lines) >= 1
-    assert "es - mbrl: median +14.3 um, mbrl better in 1 of 1" in monitor.blocks().axes[0].get_title()
+    assert len(monitor.convergence().axes) == 2 + 1 + 6 and len(monitor.convergence(show=["cost"]).axes) == 1
+    assert len(monitor.convergence(controller="bo").axes[0].lines) >= 1
+    diff = scores[1]["mean"] - scores[0]["mean"]
+    assert f"bo - mbrl: median {diff:+.2f}, mbrl better in 1 of 1" in monitor.blocks().axes[0].get_title()
     assert monitor.hold_series(tr[3]).axes
     written = monitor.save_finished()
     assert sorted(p.name for p in written) == sorted(
         [f"{t['time']:%H%M%S}_{t['kind']}_{t['controller']}.png" for t in tr] +
-        [f"{tr[3]['time']:%H%M%S}_watch_mbrl_series.png", "block_2026-12-03T140000.png"])
+        [f"{tr[3]['time']:%H%M%S}_watch_mbrl_series.png", "block_2026-12-10T140000.png"])
     assert monitor.save_finished() == [] and (written[0].parent / "trials.csv").exists()
 
 
 def test_trials_after_midnight(monkeypatch):
     """A kernel keeps its first day's plan log, so trials after midnight are logged in the day before's folder: they
-    are found (12-04). By default only the last WINDOW_HOURS' trials are listed, and a logged trial older than that is
-    not taken for a running one."""
+    are found. By default only the last WINDOW_HOURS' trials are listed, and a logged trial older than that is not
+    taken for a running one."""
     block(monkeypatch)
     plan_log = next(session.DATA.glob("*_V2/plan_*.jsonl"))
     yesterday = session.DATA / f"{datetime.date.today() - datetime.timedelta(days=1)}_V2"
@@ -81,7 +87,7 @@ def test_trials_after_midnight(monkeypatch):
     lines[0]["time"] = (datetime.datetime.now() - datetime.timedelta(hours=monitor.WINDOW_HOURS + 1)).isoformat()
     (yesterday / plan_log.name).write_text("".join(json.dumps(line) + "\n" for line in lines))
     plan_log.unlink()
-    assert [(t["kind"], t["controller"]) for t in monitor.trials()] == [("return", "es"), ("return", "none"),
+    assert [(t["kind"], t["controller"]) for t in monitor.trials()] == [("return", "bo"), ("return", "none"),
                                                                        ("watch", "mbrl")]
     assert len(monitor.trials(since="all")) == 4
 
@@ -89,27 +95,27 @@ def test_trials_after_midnight(monkeypatch):
 def test_running_trial_and_status(monkeypatch, tmp_path):
     """The trial running now (a run started, not in a plan log) is the last of trials(), with its planned proposals;
     status() names it and the write lock's holder and net move."""
-    feed(monkeypatch, *[fake(150.0) for _ in range(4)])
+    feed(monkeypatch, *[fake(40.0) for _ in range(4)])
     for _ in range(3):
-        advise.step(None, 1100.0)
+        advise.step(None)
     advise.record_goal("A")
-    advise.use_goal("A", "es")
+    advise.use_goal("A", "bo")
     advise._log({"run": "started", "schedule": [["A", 32]], "armed": True, "minutes": None, "retries": 20})
-    advise.step(None, 1100.0)
+    advise.step(None)
     advise.propose()
     running = monitor.trials()[-1]
     assert running["running"] and running["kind"] == "return" and running["planned"] == 32
     ledger = tmp_path / "ledger.jsonl"
     ledger.write_text("\n".join(json.dumps(e) for e in [
-        {"write": {"L1": {"step": 0.25, "budget": 1.0}, "L2": {"step": 0.3, "budget": 1.5}}},
-        {"write": 1, "kind": "L1", "delta": 0.25, "state": "pending"},
-        {"write": 1, "kind": "L1", "delta": 0.25, "state": "done"},
-        {"write": 2, "kind": "L2", "delta": -0.3, "state": "done"}]) + "\n")
-    (tmp_path / "armed.lock").write_text(json.dumps({"name": "Crew", "time": "2026-12-03T14:02:00",
+        {"write": {"L1S_P": {"step": 0.5, "budget": 2.0}, "L2_A": {"step": 5.0, "budget": 20.0}}},
+        {"write": 1, "kind": "L1S_P", "delta": 0.5, "state": "pending"},
+        {"write": 1, "kind": "L1S_P", "delta": 0.5, "state": "done"},
+        {"write": 2, "kind": "L2_A", "delta": -5.0, "state": "done"}]) + "\n")
+    (tmp_path / "armed.lock").write_text(json.dumps({"name": "Crew", "time": "2026-12-10T14:02:00",
                                                     "ledger": str(ledger)}))
     line = monitor.status()
-    assert "armed by Crew since 14:02" in line and "net L1 +0.25/1, L2 -0.30/1.5" in line
-    assert "running: return es on A, proposal 1 of 32, 0 holds in a row" in line
+    assert "armed by Crew since 14:02" in line and "net L1S_P +0.50/2, L2_A -5.00/20" in line
+    assert "running: return bo on A, proposal 1 of 32, 0 holds in a row" in line
 
 
 def test_live_goes_on_past_a_failed_view(monkeypatch, capsys):
@@ -126,14 +132,13 @@ def test_live_goes_on_past_a_failed_view(monkeypatch, capsys):
     assert len(shown) == 2 and "no trial running" in out
 
 
-@needs_daq
+@needs_lcls
 def test_latest_step_and_health(replay, monkeypatch):
     """A real step on the soft IOC: the newest step's figure is viz.step's, from its record and .npz; health() draws
     the session's panels from the step records."""
-    data, _ = daq(0, None)
-    background = session.Background(screen.pedestal(np.stack([pil_crop(f) for f in data])), "pedestal", {})
-    replay("step")
-    session.step(background, 1100.0, seconds=19, drop_s=2.0)
+    monkeypatch.setattr(acquire, "EVERY_S", 0.25)
+    replay()
+    session.step(session.load_background(BACKGROUND))
     fig = monitor.latest_step()
     assert fig is not None and "step_" in fig._suptitle.get_text()
     newest = sorted(session.DATA.glob("*_S5/step_*.json"))[-1]
@@ -142,4 +147,4 @@ def test_latest_step_and_health(replay, monkeypatch):
     saving.with_suffix(".npz").write_bytes(b"")
     assert newest.name in monitor.latest_step()._suptitle.get_text()
     assert "being saved" not in monitor.status()
-    assert len(monitor.health().axes) >= 5
+    assert len(monitor.health().axes) >= 4
