@@ -123,3 +123,47 @@ def test_watch_and_hold(monkeypatch):
     n = len(advise._readings)
     assert plan.watch(None, "A", "mbrl", minutes=1)["stop"] == "the time limit"
     assert 2 <= len(advise._readings) - n <= 5
+
+
+@needs_lcls
+def test_block_skips_mbrl_on_an_opposite_sign_day(armed, monkeypatch):     # noqa: F811
+    """With the day check's opposite L2 sign loaded, a block skips the MBRL trial (one plan-log line saying so) and
+    runs the others; run() on an MBRL episode stops before its first step, nothing written."""
+    monkeypatch.setattr(advise, "DAY_CHECK", {"l2_phase_time_fwhm_sign_ok": False, "step_setting": 0.5, "why": "test"})
+    others = [c for c in plan.CONTROLLERS if c != "mbrl"]
+    feed(monkeypatch, *[fake(40.0 + i % 3) for i in range(3 + len(others) * (1 + plan.PROPOSALS) + 2)])
+    trials = plan.block(None, seed=7)
+    stops = {t["controller"]: t["stop"] for t in trials}
+    assert stops["mbrl"].startswith("skipped: the L2-sign guard")
+    assert all(stops[c] == "the end of the schedule" for c in others)
+    advise.step(None)
+    advise.use_goal("return", "mbrl")
+    assert advise.run(None, schedule=[("return", 3)]) == advise.GUARD
+    assert all(abs(n) < 1e-9 for n in actuate.state()["net"].values())
+
+
+def test_an_mbrl_episode_loads_todays_scan(tmp_path, monkeypatch):
+    """With no day check loaded (a restarted kernel), an MBRL episode loads today's newest plan.scan() result."""
+    import datetime
+    monkeypatch.setattr(session, "DATA", tmp_path)
+    folder = tmp_path / f"{datetime.date.today()}_S5" / "scan_101500"
+    folder.mkdir(parents=True)
+    summary = {"l2_phase_time_fwhm_sign_ok": True, "step_setting": 0.5, "why": "test"}
+    (folder / "day_check.json").write_text(json.dumps({"summary": summary}))
+    advise._guard_notes([0.5] * len(advise.kinds()))
+    assert advise.DAY_CHECK == summary
+
+
+@needs_lcls
+def test_a_stuck_search_ends_its_trial_not_the_block(armed, monkeypatch):     # noqa: F811
+    """BO asking again for a point it can't read (21 holds in a row) is its trial's result; the block undoes, takes a
+    valid step at the arm point and runs the others."""
+    def stepper(*a, **k):
+        e = advise._episode
+        bad = e is not None and e["controller"] == "bo" and e["n"] >= 1
+        return fake(41.0, valid=not bad, failed="5 shots kept")
+    monkeypatch.setattr(session, "step", stepper)
+    monkeypatch.setattr(plan, "RETRIES", 2)
+    trials = plan.block(None, seed=7)
+    stops = {t["controller"]: t["stop"] for t in trials}
+    assert stops["bo"].endswith("holds in a row") and stops["mbrl"] == stops["none"] == "the end of the schedule"

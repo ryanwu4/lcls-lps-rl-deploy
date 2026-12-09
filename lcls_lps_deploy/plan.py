@@ -4,7 +4,7 @@ and undo underneath.
 
   block(...)   return trials: a goal where the beam is, then for each controller in shuffled order: the same detune,
                32 closed-loop proposals, undo_all() back to the goal's setpoints (armed at the default budget)
-  hold(...)    one controller holding a goal for 30 min (armed at the trained maximum budget)
+  hold(...)    one controller holding a goal for 30 min (armed at the console's HOLD_BUDGET, the trial limits)
   watch(...)   the same, disarmed, for stretches with ops' bunch-length feedbacks on (shadow proposals, nothing
                written)
   scan(...)    the morning's one-knob scan (L2 phase +-0.5 deg in 0.1 deg moves), then undo_all() and the day check
@@ -65,6 +65,10 @@ def block(background, goal: str = "return", shots: int = session.SHOTS, controll
     print(f"block on goal {goal}: detune {', '.join(f'{k} {d:+.3f}' for k, d in detune.items())}; order {order}")
     done = []
     for controller in order:
+        if controller == "mbrl" and advise.guard_on():  # MBRL stays shadow today: its trial is skipped, the others run
+            done.append(_trial("return", goal, controller, None, f"skipped: {advise.GUARD}", detune=detune, order=order,
+                               block=block_id))
+            continue
         with _safe():
             for kind, d in detune.items():
                 n = int(np.ceil(abs(d) / actuate.state()["write"][kind]["step"] - 1e-9))
@@ -76,7 +80,7 @@ def block(background, goal: str = "return", shots: int = session.SHOTS, controll
             stop = advise.run(background, schedule=[(goal, PROPOSALS)], shots=shots, retries=RETRIES)
             done.append(_trial("return", goal, controller, log, stop, detune=detune, order=order, block=block_id))
             advise.end_episode()
-            _check(stop, ("the end of the schedule", BUDGET_USED))
+            _check(stop, ("the end of the schedule", BUDGET_USED, *(_stuck(stop) if controller in SEARCHES else ())))
             actuate.undo_all()
     return done
 
@@ -84,7 +88,7 @@ def block(background, goal: str = "return", shots: int = session.SHOTS, controll
 def hold(background, goal: str = "A", controller: str = "mbrl", minutes: float = HOLD_MINUTES,
          shots: int = session.SHOTS) -> dict:
     """`controller` holding goal `goal` for `minutes`: a step, use_goal(goal, controller), run() for that long, then
-    end_episode(). Needs an armed session, at the trained maximum budget (the console's HOLD_BUDGET). Nothing is undone
+    end_episode(). Needs an armed session, at the console's HOLD_BUDGET (the trial limits). Nothing is undone
     at its end: holds follow one another from where the last left the beam, and undo_all() or keep is the crew's call at
     the end. Returns its plan-log line."""
     if not actuate.state()["armed"]:
@@ -105,6 +109,8 @@ def watch(background, goal: str = "A", controller: str = "mbrl", minutes: float 
 
 
 def _hold(kind, background, goal, controller, minutes, shots) -> dict:
+    if kind == "hold" and controller == "mbrl" and advise.guard_on():     # a watch writes nothing: it runs shadow
+        return _trial(kind, goal, controller, None, f"skipped: {advise.GUARD}", minutes=minutes)
     with _safe():
         _valid_step(background, shots, minutes=minutes)
         advise.use_goal(goal, controller)
@@ -114,6 +120,16 @@ def _hold(kind, background, goal, controller, minutes, shots) -> dict:
         advise.end_episode()
         _check(stop, ("the time limit", BUDGET_USED))
     return line
+
+
+SEARCHES = ("bo", "simplex")    # their points are their own: one they can't read ends their trial, not the block
+
+
+def _stuck(stop: str) -> tuple:
+    """A search's stop on its own unreadable point (audit 12-09: BO's first point is the box's corner, which on a steep
+    day can be off the screen, and it asks for the same point again): a result of its trial; the block goes on after
+    the undo, from a valid step at the arm point."""
+    return (stop,) if stop.endswith("holds in a row") or stop == "the beam alert" else ()
 
 
 def _check(stop: str, planned: tuple) -> None:
