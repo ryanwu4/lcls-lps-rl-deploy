@@ -114,8 +114,9 @@ def pulse_id_steps(pulse_ids: list[int]) -> dict[int, int]:
 
 def capture_test(shots: int = 30, every_s: float | None = None, n_saved: int = 5) -> dict:
     """Read `shots` distinct camera frames (machine.frames, `every_s` apart) and summarise what arrived: how many, the
-    camera's frame counter before and after (the frames it published meanwhile), the pulse-ID steps between them, how
-    old each frame was when it arrived, and the data's type, size and range.
+    camera's frame counter before and after (the frames it published meanwhile), whether each frame's timestamp is later
+    than the last's (machine.frames also tells frames apart by their data), the pulse-ID steps between them, how old
+    each frame was when it arrived, and the data's type, size and range.
 
     Saves the summary to data/<date>_S1/capture_test_<HHMMSS>.json and, next to it (.npz), every frame's pulse ID,
     timestamp and arrival time, plus `n_saved` raw frames spread over the capture.
@@ -132,6 +133,7 @@ def capture_test(shots: int = 30, every_s: float | None = None, n_saved: int = 5
     if frames:
         latency = [f.received - f.timestamp for f in frames]
         summary.update({
+            "timestamps_advanced": all(b.timestamp > a.timestamp for a, b in zip(frames, frames[1:])),
             "pulse_id_steps": pulse_id_steps([f.pulse_id for f in frames]),
             "latency_s": {"first": latency[0], "median": float(np.median(latency)), "max": max(latency)},
             "dtype": str(frames[0].data.dtype),
@@ -440,13 +442,23 @@ class Reading(NamedTuple):
 TCAV_ON = 20.0          # an XTCAV amplitude readback whose median over a step is above this says it was on (45-60 on)
 
 
+def tcav_on(tcav: dict) -> bool:
+    """The step's XTCAV check, from its readbacks' summaries (acquire.summarise, by name): on if any amplitude name that
+    answered has a median above TCAV_ON, off if all that answered are below; with none answering it passes (which name
+    answers is check_pvs()'s question). Any, not all: of the three names one may answer stale, or at 0."""
+    from . import pvs
+
+    summaries = [tcav.get(name) or {} for name in pvs.TCAV_AMPLITUDES]
+    answered = [s["median"] for s in summaries if s.get("median") is not None]
+    return not answered or any(a > TCAV_ON for a in answered)
+
+
 def step(background: Background, shots: int = SHOTS, every_s: float | None = None) -> Reading:
     """One measurement step. Waits until SETTLE_S after this process's last write (actuate), then reads frames every
     `every_s` until `shots` of them pass the shot cuts (acquire.capture, screen.accept), and reads them as the training
     data were read (screen.read_step) with `background`.
 
-    The reading is valid if all its checks pass: read_step's, and "XTCAV on": each XTCAV amplitude readback that
-    answered has a median above TCAV_ON (none answering passes: which name answers is check_pvs()'s question).
+    The reading is valid if all its checks pass: read_step's, and "XTCAV on" (tcav_on()).
     Everything the frames allow is computed and recorded either way. Saves data/<date>_S5/step_<HHMMSS>.json (the
     reading and its checks, counts, the summary of each RF, XTCAV, bunch-length and beam PV over the capture
     (acquire.summarise), each slow PV (pvs.SLOW) read just before it (None if it didn't answer), timing, peak memory,
@@ -471,8 +483,7 @@ def step(background: Background, shots: int = SHOTS, every_s: float | None = Non
     done = time.perf_counter()
 
     tcav = {name: acquire.summarise(capture.updates, name) for name in pvs.TCAV}
-    answered = [tcav[name]["median"] for name in pvs.TCAV_AMPLITUDES if tcav[name].get("median") is not None]
-    checks = {**read.checks, "XTCAV on": all(a > TCAV_ON for a in answered)}
+    checks = {**read.checks, "XTCAV on": tcav_on(tcav)}
     per = read.shots
     record = {
         "background": background.path, "shots": shots, "every_s": every_s, "settle_s": settle,

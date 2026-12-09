@@ -58,6 +58,26 @@ def test_frames_leave_out_repeats_and_count_passes(monkeypatch):
     assert [f.pulse_id for f in got] == [72, 144, 216, 288, 360, 432]
 
 
+def test_frames_tell_frames_apart_by_their_data_too(monkeypatch):
+    """A camera whose timestamp doesn't advance: a read whose data differ from the last is a new frame; one with the
+    same data and timestamp isn't."""
+    data = iter([1, 1, 2, 3, 3, 4])
+
+    class PV:
+        def __init__(self, name, auto_monitor=None):
+            pass
+
+        def get_with_metadata(self, **kw):
+            return {"timestamp": 5.0, "nanoseconds": 0, "value": np.full(4, next(data))}
+
+        def disconnect(self):
+            pass
+
+    monkeypatch.setattr(machine.epics, "PV", PV)
+    monkeypatch.setattr(machine.time, "sleep", lambda s: None)
+    assert [int(f.data[0]) for f in machine.frames(4, 0.1)] == [1, 2, 3, 4]
+
+
 @needs_lcls
 def test_frames(replay):
     """Every frame read is one the IOC published, whole, in order, each once."""
@@ -76,6 +96,7 @@ def test_capture_test(replay, tmp_path, monkeypatch):
     summary = session.capture_test(shots=6, every_s=0.25, n_saved=3)
     assert summary["frames"] == 6 and summary["lengths"] == [1024 * 1024] and summary["dtype"] == "int16"
     assert summary["counter"][1] > summary["counter"][0]                     # the IOC published frames meanwhile
+    assert summary["timestamps_advanced"]
     assert set(summary["pulse_id_steps"]) <= {72 * k for k in range(1, N_FRAMES)}
     [record] = tmp_path.glob("*_S1/capture_test_*.json")
     assert json.loads(record.read_text())["frames"] == 6

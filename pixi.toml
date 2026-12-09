@@ -1,11 +1,11 @@
 [workspace]
-name = "facet2-twobunch-rl-deploy"
+name = "lcls-lps-rl-deploy"
 channels = ["conda-forge"]
 platforms = ["linux-64"]
 
 # Runtime: what the package imports, plus Jupyter for the notebooks. Pinned to the versions in the prod
-# environment on facet-srv01 (S0 check_env, 2026-10-30), so the tests run what the machine runs. epics-base
-# provides the Channel Access library; the host loads the site's own build of the same version (R7.0.3.1).
+# environment on facet-srv01 (S0 check_env, 2026-10-30), kept for LCLS until check_env() on lcls-srv01 says what
+# its ACR environment has. epics-base provides the Channel Access library; the host loads the site's own build.
 [dependencies]
 python = "==3.12.11"
 numpy = "==2.4.6"
@@ -31,8 +31,8 @@ test = { cmd = "pytest tests", env = { PYTHONPATH = "." } }
 [environments]
 default = ["test"]
 
-# p4p: v2's multiknob call (actuate.turn_knob), PVAccess. From PyPI, whose wheels bundle their own EPICS libraries:
-# conda-forge's p4p needs epics-base 7.0.9, not the 7.0.3.1 pinned above. The prod environment's version goes in each
-# armed session's ledger (actuate.pvaccess_version).
+# p4p: the flight sim's control service (sim/, on lcls-flight-sim); the package no longer imports it (no multiknob at
+# LCLS). From PyPI, whose wheels bundle their own EPICS libraries: conda-forge's p4p needs epics-base 7.0.9, not the
+# 7.0.3.1 pinned above. Kept as FACET's so the lock stands.
 [pypi-dependencies]
 p4p = ">=4.3.0, <5"

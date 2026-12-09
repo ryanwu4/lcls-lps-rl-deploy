@@ -97,13 +97,14 @@ def _step(path: str) -> dict | None:
 
 
 def _goals() -> list:
+    """The policy's goals in this kernel: for records whose episode log doesn't name its own."""
     return advise.policy().manifest["goals"]
 
 
-def _panels() -> dict:
+def _panels(goals: list, kinds: list) -> dict:
     """The convergence panels: each goal's error, the goal cost, each knob's net move."""
-    return {**{g["key"]: f"{g['key']} error (%)" for g in _goals()}, "cost": "goal cost",
-            **{k: f"net {k} move ({pvs.WRITE[k]['unit']})" for k in advise.kinds()}}
+    return {**{g["key"]: f"{g['key']} error (%)" for g in goals}, "cost": "goal cost",
+            **{k: f"net {k} move ({pvs.WRITE[k]['unit']})" for k in kinds}}
 
 
 def _episode(path: Path) -> dict:
@@ -111,7 +112,7 @@ def _episode(path: Path) -> dict:
     entries = _jsonl(path)
     first = entries[0] if entries else {}
     goal = first.get("goal_record", {})
-    kinds = first.get("kinds", advise.kinds())
+    kinds, goals = first.get("kinds") or advise.kinds(), first.get("goals") or _goals()     # the episode's own
     proposals, holds, runs, alerts, decided = [], [], [], 0, {}
     for e in entries[1:]:
         if "goal_change" in e:
@@ -120,10 +121,10 @@ def _episode(path: Path) -> dict:
             v = e["values"]
             proposals.append({
                 "n": e["proposal"], "t": datetime.datetime.fromisoformat(e["time"]), "reading": e["reading"],
-                **{f"{g['key']}_px": v[g["key"]] for g in _goals()},
-                **{f"goal_{g['key']}_px": goal[g["key"]] for g in _goals()},
-                **{g["key"]: 100 * abs(v[g["key"]] / goal[g["key"]] - 1) for g in _goals()},
-                "cost": simplex.cost(v, goal, _goals()), **dict(zip(kinds, e["net"])), "change": e["change"],
+                **{f"{g['key']}_px": v[g["key"]] for g in goals},
+                **{f"goal_{g['key']}_px": goal[g["key"]] for g in goals},
+                **{g["key"]: 100 * abs(v[g["key"]] / goal[g["key"]] - 1) for g in goals},
+                "cost": simplex.cost(v, goal, goals), **dict(zip(kinds, e["net"])), "change": e["change"],
                 "asked": e["asked"], "clipped": any(abs(c - a) > 1e-9 for c, a in zip(e["change"], e["asked"])),
                 "period_s": e.get("period_s"), "external": e.get("external") or {}, "armed": e.get("armed")})
         elif "decision" in e and "proposal" in e:
@@ -138,7 +139,7 @@ def _episode(path: Path) -> dict:
     for p in proposals:
         p["decision"] = decided.get(p["n"])
     return {"controller": first.get("controller"), "goal": first.get("goal"), "goal_record": first.get("goal_record"),
-            "kinds": kinds,
+            "kinds": kinds, "goals": goals,
             "start": datetime.datetime.fromisoformat(first["time"]) if "time" in first else None,
             "proposals": proposals, "holds": holds, "alerts": alerts, "runs": runs}
 
@@ -200,7 +201,8 @@ def score(trial: dict) -> dict:
     return {"proposals": len(p), "start": float(cost[0]) if len(p) else None,
             "mean": float(cost.mean()) if len(p) else None,
             "within": float(np.mean(cost <= WITHIN_COST)) if len(p) else None,
-            **{f"{g['key']}_pct": float(np.mean([q[g["key"]] for q in p])) if len(p) else None for g in _goals()},
+            **{f"{g['key']}_pct": float(np.mean([q[g["key"]] for q in p])) if len(p) else None
+               for g in trial.get("goals") or _goals()},
             "holds": len(trial["holds"]), "alerts": trial["alerts"], "clipped": sum(q["clipped"] for q in p),
             "period_s": float(np.median(periods)) if periods else None}
 
@@ -262,9 +264,10 @@ def convergence(trial_list: list[dict] | None = None, show=("goals", "cost", "mo
 
     if trial_list is None:
         trial_list = trials(since, kinds=("return",), controller=controller, goal=goal)
-    groups = {"goals": [g["key"] for g in _goals()], "moves": advise.kinds()}
+    goals, kinds = (trial_list[0]["goals"], trial_list[0]["kinds"]) if trial_list else (_goals(), advise.kinds())
+    groups = {"goals": [g["key"] for g in goals], "moves": kinds}
     panels = [k for s in show for k in groups.get(s, (s,))]
-    names = _panels()
+    names = _panels(goals, kinds)
     fig, axes = plt.subplots(len(panels), 1, figsize=(9, 2.3 * len(panels) + 0.6), sharex=True, squeeze=False)
     bold = _latest_block(trial_list)
     for ax, key in zip(axes[:, 0], panels):
@@ -355,7 +358,8 @@ def hold_series(trial: dict):
               if s and s.get("beam", {}).get(pvs.MONITOR["charge"], {}).get("median") is not None else np.nan
               for s in steps]
     external = {k: [q["external"].get(k, np.nan) for q in p] for k in {k for q in p for k in q["external"]}}
-    panels = [g["key"] for g in _goals()] + ["moves", "charge"] + (["external"] if external else [])
+    goals = trial.get("goals") or _goals()
+    panels = [g["key"] for g in goals] + ["moves", "charge"] + (["external"] if external else [])
     fig, axes = plt.subplots(len(panels), 1, figsize=(9, 2.0 * len(panels) + 0.6), sharex=True, squeeze=False)
     colour = COLOURS.get(trial["controller"], "k")
     for ax, key in zip(axes[:, 0], panels):

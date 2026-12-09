@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 import yaml
 
-from conftest import DUMP, NOTEBOOK
+from conftest import DUMP, NOTEBOOK, REPO
 from twobunch_deploy import bo
 
 needs_xopt = pytest.mark.skipif(importlib.util.find_spec("xopt") is None,
@@ -99,7 +99,9 @@ def test_candidates_are_his_notebooks(rows, seed):
 @needs_dump
 def test_candidates_come_close_to_his_recorded_ones():
     """The closest thing to his history: from his first 12, 24 and 36 rows, the best of 4 torch seeds puts our candidate
-    within 5 % of the box (in every variable) of the one his run went to next. Not exact (the module's docstring)."""
+    within 5 % of the box (in every variable) of the one his run went to next. Not exact (the module's docstring), and
+    it depends on the torch and botorch versions and the thread count: a failure in another environment (the ACR one)
+    is a different optimiser path, not a change in bo.py, as long as test_candidates_are_his_notebooks passes."""
     vocs, _, data = dump()
     names, box = list(vocs["variables"]), np.array([b[1] - b[0] for b in vocs["variables"].values()])
     for rows in (12, 24, 36):
@@ -110,3 +112,23 @@ def test_candidates_come_close_to_his_recorded_ones():
         assert best < 0.05, rows
 
 
+
+
+@needs_xopt
+def test_an_episode_through_real_xopt():
+    """bo.Episode with Xopt itself: the start read N_INIT times (three rows at one point), then the generator's first
+    candidate and the two points interpolated to it from where the beam is, all inside the box arm point +- budget."""
+    manifest = json.loads((REPO / "policies/lcls_smoke_linear_6knob/policy.json").read_text())
+    budget = np.array([1.0, 2.0, 1.0, 3.0, 20.0, 2.0])
+    start = dict(zip(["ACCL:LI21:1:L1S_ADES", "ACCL:LI21:1:L1S_PDES", "ACCL:LI21:180:L1X_ADES",
+                      "ACCL:LI21:180:L1X_PDES", "ACCL:LI22:1:ADES", "ACCL:LI22:1:PDES"],
+                     [105.6, -26.0, 18.6, -165.0, 5230.0, -37.2]))
+    p = bo.Policy(manifest, budget, start, {"seed": 0})
+    reading = {"time_fwhm_px": 44.0, "energy_fwhm_px": 18.0, "time_rms_px": 38.0, "energy_rms_px": 40.0}
+    e = bo.Episode(p, {"time_fwhm_px": 40.0, "energy_fwhm_px": 20.0}, reading)
+    for k in range(2):
+        e.advance(np.zeros(6), np.zeros(6), {**reading, "time_fwhm_px": 44.0 + k})
+    points = [e.target, *e.queue]
+    assert len(e.rows) == 3 and len(points) == 3 and np.ptp([[r[pv] for pv in start] for r in e.rows], axis=0).max() == 0
+    np.testing.assert_allclose(points, [points[2] * j / 3 for j in (1, 2, 3)], atol=1e-9)  # from the start (net 0)
+    assert np.all(np.abs(points[2]) <= budget + 1e-9) and np.any(points[2] != 0)

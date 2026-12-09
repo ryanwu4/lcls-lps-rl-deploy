@@ -6,7 +6,7 @@ A session:
   pre_shift(entered)            the policy's envelope beside the live values and what the operator enters
   step(background)              readings, as session.step(), remembered here with the writes sent around them
   record_goal("A")              the mean of the last GOAL_READINGS valid readings, with no write between them
-  actuate.arm("name", kinds()), actuate.move()   detune, inside the budget
+  actuate.arm("name", kinds=kinds()), actuate.move()   detune, inside the budget
   use_goal("A")                 an episode on the latest reading, with no history, as training's reset
   use_goal("A", controller="bo")   the same with Zihan's Bayesian optimisation proposing in the policy's place (bo.py)
   use_goal("A", controller="none") the same proposing no move: a run() of it records the drift alone
@@ -221,7 +221,8 @@ def use_goal(name: str, controller: str = "mbrl") -> dict:
         print(f"policy {POLICY}: {STAND_IN[POLICY]}")
     print(f"goal {name}, recorded {goal['time']}: "
           + ", ".join(f"{g['key']} {goal[g['key']]:.1f}" for g in policy().manifest["goals"]))
-    return _log({"goal": name, "goal_record": goal, "kinds": kinds(), "step_scale": scale, "controller": controller,
+    return _log({"goal": name, "goal_record": goal, "kinds": kinds(), "goals": policy().manifest["goals"],
+                 "step_scale": scale, "controller": controller,
                  **_proposer_record(chosen), "code_sha256": session.code_sha256(), "reading": latest["reading"].path})
 
 
@@ -531,7 +532,8 @@ def _limits() -> tuple[bool, np.ndarray, np.ndarray, list | None]:
     if not st["armed"]:
         return False, np.zeros(len(ks)), np.array([pvs.WRITE[k]["budget"] for k in ks]), None
     if set(ks) - set(st["kinds"]):
-        raise RuntimeError(f"the session is armed with {st['kinds']}, not the policy's knobs {ks}: arm(name, kinds())")
+        raise RuntimeError(f"the session is armed with {st['kinds']}, not the policy's knobs {ks}: "
+                           "arm(name, ..., kinds=advise.kinds())")
     scale = [st["step_scale"][k] for k in ks]
     return (True, np.array([st["net"][k] for k in ks]), np.array([st["write"][k]["budget"] for k in ks]),
             None if scale == [1.0] * len(ks) else scale)

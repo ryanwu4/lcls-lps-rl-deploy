@@ -84,7 +84,7 @@ def hold(background, goal: str = "A", controller: str = "mbrl", minutes: float =
     at its end: holds follow one another from where the last left the beam, and undo_all() or keep is the crew's call at
     the end. Returns its plan-log line."""
     if not actuate.state()["armed"]:
-        raise RuntimeError("hold() needs an armed session: actuate.arm(name, advise.kinds(), budget=HOLD_BUDGET); "
+        raise RuntimeError("hold() needs an armed session: actuate.arm(name, budget=HOLD_BUDGET, kinds=KINDS); "
                            "watch() is the one that runs disarmed")
     return _hold("hold", background, goal, controller, minutes, shots)
 

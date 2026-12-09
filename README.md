@@ -1,58 +1,58 @@
-# facet2-twobunch-rl-deploy
+# lcls-lps-rl-deploy
 
-Runs the FACET-II two-bunch spacing controller on the machine. The controller itself is trained in [twobunch-s2e-rl](https://github.com/ryanwu4/twobunch-s2e-rl).
+Runs the LCLS longitudinal phase space (LPS) controller on the machine: bunch length and energy spread, read on the XTCAV dump screen, moved by the L1S, L1X and L2 RF setpoints. The controller itself is trained in lcls-mbrl (`lcls_rl`).
 
-**v1 is read-only.** It reads the DTOTR2 XTCAV camera and a few phase, bunch-length and magnet PVs and turns the frames into the readings the controller uses.
+This is the FACET-II two-bunch runner ([facet2-twobunch-rl-deploy](https://github.com/ryanwu4/facet2-twobunch-rl-deploy), whose `main` is this repo's `main`) ported to LCLS: the same modules, calls, notebooks, checklists, ledger and undo, changed only where LCLS needs it. `git diff main..lcls` shows every change; `docs/LCLS_DIFFERENCES.md` says why, and lists the open questions. The package keeps its name, `twobunch_deploy`, so the imports and the notebooks' cells are FACET's.
 
-**v2 adds writes, in one module.** `twobunch_deploy/actuate.py` is the only code that writes: the two L1 phase setpoints and the L2 phase multiknob, each write at most one policy action, within a budget per session, only after `arm()`, each logged before and after in a ledger that `undo_all()` reverses. `tests/test_read_only.py` fails on a write call anywhere else, and pins `actuate.py`'s to its two write functions. The policy (`controller.py`) proposes moves from each valid reading (`advise.py`); unarmed it only logs them (shadow mode), armed a person approves each one, and `advise.py` applies it through `actuate.py`'s moves, with the same checks, budget and ledger.
+**v1 is read-only.** It reads the XTCAV screen (`OTRS:DMPH:695`) one frame at a time and a few RF, XTCAV, bunch-length and beam PVs, and turns the frames into the readings the controller uses: the widths of Zihan Zhu's control-room crop, as the training data were built.
+
+**v2 adds writes, in one module.** `twobunch_deploy/actuate.py` is the only code that writes: the six RF setpoints (`ACCL:LI21:1:L1S_ADES/PDES`, `ACCL:LI21:180:L1X_ADES/PDES`, `ACCL:LI22:1:ADES/PDES`), each write at most one policy action, within a budget per session, only after `arm()`, each logged before and after in a ledger that `undo_all()` reverses. `tests/test_read_only.py` fails on a write call anywhere else, and pins `actuate.py`'s to its one write function. The policy (`controller.py`) proposes moves from each valid reading (`advise.py`); unarmed it only logs them (shadow mode), armed a person approves each one, and `advise.py` applies it through `actuate.py`'s moves, with the same checks, budget and ledger. Zihan's Bayesian optimisation (`bo.py`) can propose in the policy's place, through the same path.
 
 ## Stages
 
-Built one stage per PR. Each PR is tested offline, run on the machine from its branch, and merged only after its check passes.
+The FACET stages, ported. Each is tested offline; none has been run on lcls-srv01 yet.
 
 | Stage | Adds |
 |---|---|
 | S0 | Skeleton, environment check (no PV read) |
-| S1 | Camera frames and pulse IDs |
-| S2 | Frame geometry: size, orientation, ROI |
-| S3 | Background, processing, `peek()` |
-| S4 | TCAV readbacks and off / + / − tagging |
-| S5 | Row correction and step readings |
-| S6 | L1 klystron phase and amplitude readbacks, phase setpoints |
-| S7 | L2 subbooster phases |
-| S8 | Bunch length, drift monitors and magnets |
+| S1 | Camera frames, read one at a time, and pulse IDs |
+| S2 | Frame geometry: image size, pixel size, the crop |
+| S3 | Background, the crop and widths, `peek()` |
+| S4 | XTCAV readbacks (on or off; no tagging) |
+| S5 | Step readings: 5 shots through the training data's cuts |
+| S6 | The six RF setpoints and readbacks |
+| S8 | Bunch length, beam and slow PVs |
 | S9 | The v1 console (`console.ipynb`) |
-| W1 (v2) | The write path (`actuate.py`): `arm`, `move_l1`, `move_l2`, `undo_all`, the ledger; the write session with the beam stopped at TD11 (`hold_test`, `staircase`) |
-| P1a (v2) | The policy: its numpy runner and the inputs it is given, checked against the training env; no machine access |
-| P1b (v2) | Goals, episodes and proposals (`advise.py`): shadow mode, and the cycle that applies each proposal a person approves |
-| R1–R15 (v2) | The next controller (`docs/next_controller_handshake.md`): the new policy, the budget and step setting per session, goals kept across days; holds sorted and alerted, reversed bunches held, the cut polarity |
-| R8, R16 (v2) | The closed loop (`advise.run()`, goal schedules, Ctrl-C held during writes); the pre-shift record, the beam PVs in every step record (charge, energy and sector-20 BPMs, injector RF, laser) and the slow PVs read before each capture (sextupole movers, L2 klystrons, laser settings), an optional PV log, the session table |
-| R17 (v2) | The extremum-seeking baseline (`es.py`, Xopt 2.7's update) in the policy's place: `advise.use_goal(name, controller="es")`; `controller="none"` for the no-action trial |
-| B1 (v2, 12-01) | For the December beamtime (ops meeting 12-01): records in `$TWOBUNCH_DATA` (srv01's shared area); simplex, the backup baseline (`simplex.py`, Xopt's Nelder–Mead): `controller="simplex"`; `arm(..., external=["L1"])` for holds while ops detune L1; `run()` unarmed as a watch, with a time limit and retried holds; the crew's trials (`plan.py`, `docs/shift_crew.md`) |
+| W1 (v2) | The write path (`actuate.py`): `arm`, `move`, `undo_all`, the ledger; `hold_test`, `staircase` |
+| P1 (v2) | The policy (`controller.py`) and its inputs, checked against the training env; goals, episodes and proposals (`advise.py`): shadow mode, the approved cycle, the closed loop |
+| B (v2) | The baselines in the policy's place: Zihan's BO (`bo.py`, Xopt 2.7's UCB with his settings): `advise.use_goal(name, controller="bo")`; simplex (`simplex.py`); `controller="none"` for the no-action trial; the crew's trials (`plan.py`, `docs/shift_crew.md`) |
 
 ## Layout
 
 | File | Contents |
 |---|---|
-| `twobunch_deploy/pvs.py` | Every PV the package may read |
-| `twobunch_deploy/machine.py` | Channel Access reads (pyepics) |
-| `twobunch_deploy/acquire.py` | Frames for one measurement step, TCAV tagging, the PVs monitored over it |
-| `twobunch_deploy/screen.py` | Image processing and step readings |
+| `twobunch_deploy/pvs.py` | Every PV the package may read, and the six it may write |
+| `twobunch_deploy/machine.py` | Channel Access reads (pyepics): single reads of the screen's frames, monitors of the scalars |
+| `twobunch_deploy/acquire.py` | Frames for one measurement step, the PVs monitored over it |
+| `twobunch_deploy/screen.py` | Zihan's crop (`crop_img_sc`), the training data's widths (`lcls_features.py`), the shot cuts and the step reading |
 | `twobunch_deploy/session.py` | The calls the notebooks make |
 | `twobunch_deploy/actuate.py` | The only writes (v2): arming, the moves, the ledger, undo |
 | `twobunch_deploy/viz.py` | Plots |
 | `twobunch_deploy/controller.py` | The policy in numpy and its inputs, built as training built them |
 | `twobunch_deploy/advise.py` | Goals, episodes, proposals, the approved cycle and the closed loop; writes only through `actuate.py` |
-| `twobunch_deploy/simplex.py` | Nelder–Mead in the policy's place, the backup to extremum seeking (`es.py`) |
-| `twobunch_deploy/monitor.py` | The monitor notebook's views, read-only from the records: trial convergence, scores and block comparisons, holds against time, the session's health, the newest step |
-| `twobunch_deploy/plan.py` | The beamtime's trials as one call each (return-trial blocks, holds, the watch), for the shift crew |
-| `policies/<name>/` | An exported policy (twobunch-s2e-rl `deploy_export`): manifest, weights, and the reference data its tests check |
+| `twobunch_deploy/bo.py` | Zihan's Bayesian optimisation in the policy's place, the baseline (Xopt, imported only for it) |
+| `twobunch_deploy/simplex.py` | Nelder–Mead in the policy's place, a baseline that needs no tuning; the goal cost |
+| `twobunch_deploy/monitor.py` | The monitor notebook's views, read-only from the records: trials, scores, blocks, holds, the session's health, the newest step |
+| `twobunch_deploy/plan.py` | The trials as one call each (return-trial blocks, holds, the watch), for the shift crew |
+| `policies/<name>/` | An exported policy: manifest, weights, and the reference data its tests check (`lcls_smoke_linear_6knob` is a stand-in) |
 | `monitor.ipynb` | Live views of the trials, in a second tab with its own kernel while the console runs them |
 | `console.ipynb` | The calls for a session at the machine, with its checklists |
 | `commissioning.ipynb` | One section per stage |
 | `tests/` | Offline tests; never imported by the package |
 | `tools/session_table.py` | One table per session day from the copied-back records (run here, not on the host) |
-| `docs/next_controller_handshake.md` | What the next controller assumes, its handshake with this runner, and the runner's work list |
+| `tools/env_episodes.py` | A policy's `episodes.npz` from the training env, until the exporter writes it |
+| `docs/LCLS_DIFFERENCES.md` | Every difference from FACET's `main`, with its reason; what was taken from Zihan's notebook; the open questions |
+| `docs/next_controller_handshake.md` | What the LCLS controller assumes, its manifest, and its handshake with this runner |
 | `docs/shift_crew.md` | How a shift crew runs the trials without Ryan |
 
 ## Offline
@@ -62,23 +62,29 @@ pixi run test        # all tests
 pixi run code-hash   # sha256 of the package source
 ```
 
-The camera tests run the package's Channel Access calls against a soft IOC (`tests/soft_ioc.py`, caproto) that serves real DAQ frames under the camera's PV name, the DAQ's TCAV and L1 readbacks and bunch-length signals of each frame, its L2 and magnet values, and stand-ins for the drift PVs, on 127.0.0.1 only. The write-path tests add a stand-in for the AIDA-PVA multiknob service (`tests/mkb_server.py`, p4p), which moves the soft IOC's subbooster setpoints as the real knob does. The DAQ files are not in this repo, so these tests run only where they are (`DTOTR2_DAQ`, the TEST_15668 `images/DTOTR2` directory, with the run's `.mat` two levels up) and are skipped in CI. So are the tests that compare the image processing, TCAV tags and step readings with Yiheng Ye's DAQ analysis classes, twobunch-s2e-rl's `online/features.py` and its v7 replay of the DAQ runs: they need those, and the DAQ runs, next to this repo. The first Channel Access call starts EPICS's standard `caRepeater` helper process, which keeps running afterwards.
+The camera tests run the package's Channel Access calls against a soft IOC (`tests/soft_ioc.py`, caproto) that serves real LCLS frames under the screen's PV name (the 2026-03-23 shift's raw shots), each with the PV values Zihan's archive recorded with it, and stand-ins for the rest, on 127.0.0.1 only; its RF setpoints can be written, for the write-path tests. Other tests compare the crop and widths with lcls-mbrl's `analysis/lcls_features.py`, Zihan's `lps_handoff/lps_data.py`, his notebook and his processed crops, and the objectives his BO run recorded. Those data are not in this repo (they are Zihan's, read-only), so these tests run only where lcls-mbrl is next to this repo (or at `LCLS_MBRL`), and are skipped in CI. The first Channel Access call starts EPICS's standard `caRepeater` helper process, which keeps running afterwards.
 
-The controller tests need nothing but the policy's own files: its reference inputs and actions from the torch policy, and episodes of its training env (with the changes deployment makes) whose inputs `controller.py` must rebuild step by step.
+The controller tests need nothing but the policy's own files: its reference inputs and actions from the torch policy, and episodes of its training env whose inputs `controller.py` must rebuild step by step.
+
+BO's validation against Zihan's notebook needs Xopt 2.7, which the ACR production environment has and the pixi environment doesn't (adding it would fetch torch): `tests/test_bo_xopt.py` is skipped by `pixi run test`. Run it where Xopt is, for instance with lcls-mbrl's slac-rl environment (it imports only `bo.py`, so pyepics needn't be there; a few threads are enough):
+
+```
+OMP_NUM_THREADS=4 PYTHONPATH=. /home/rwu4/miniconda3/envs/slac-rl/bin/python -m pytest tests/test_bo_xopt.py
+```
 
 ## On the machine
 
-Uses the ACR production Python environment as it is; nothing is installed. Get the stage's branch onto the host, then from the repo root start Jupyter inside tmux so it survives the SSH tunnel dropping:
+Uses the ACR production Python environment as it is; nothing is installed. Get the branch onto lcls-srv01 (account physics), then from the repo root start Jupyter inside tmux so it survives the SSH tunnel dropping:
 
 ```
-tmux new -s twobunch
+tmux new -s lps
 # activate the ACR production Python environment
-export TWOBUNCH_DATA=/u1/facet/physics/data/twobunch_rl
+export TWOBUNCH_DATA=$PWD/data          # the repo's data/ until a shared area is chosen (docs/LCLS_DIFFERENCES.md)
 PORT=8890                     # a fixed port: the one the SSH tunnel forwards
 jupyter notebook --no-browser --port=$PORT
 ```
 
-Open `commissioning.ipynb` through the tunnel and run the stage's section; once v1 is assembled, `console.ipynb` for a session. Records, the armed-session lock, the ledgers and the goals go to `$TWOBUNCH_DATA` (`check_env()` shows it), or to the repo's `data/` (git-ignored) when it is unset. On srv01 it is the shared area: the host's own disk has 4–8 GB free, and two days of steps take 15–40 GB. Set it before Jupyter starts, so every kernel uses the same lock.
+Open `commissioning.ipynb` through the tunnel and run the stage's section; once v1 is assembled, `console.ipynb` for a session. Records, the armed-session lock, the ledgers and the goals go to `$TWOBUNCH_DATA` (`check_env()` shows it), or to the repo's `data/` (git-ignored) when it is unset. Set it before Jupyter starts, so every kernel uses the same lock.
 
 ## License
 
