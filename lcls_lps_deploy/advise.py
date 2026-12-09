@@ -108,7 +108,7 @@ def pre_shift(entered: dict) -> dict:
     rows = [(f"XTCAV amplitude {name}", envelope.get("tcav"), None if v is None else v["value"])
             for name, v in tcav.items()]
     rows += [("beam rate, Hz (BC2 bunch-length updates in 2 s)", None, max(len(updates) - 1, 0) / 2),
-             ("free disk for records, GB (about 5 MB a step)", None, shutil.disk_usage(session.DATA).free / 1e9),
+             ("free disk for records, GB (about 15 MB a step, 40 MB an unreadable one)", None, shutil.disk_usage(session.DATA).free / 1e9),
              ("camera pixel size, um", None, None if resolution is None else resolution["value"])]
     for control, kind in zip(m["controls"], kinds()):
         v = setpoints[pvs.WRITE[kind]["pv"]]
@@ -192,22 +192,54 @@ def remove_goal(name: str) -> None:
     _save_goals(goals)
 
 
-def load_day_check(path) -> dict:
-    """Load today's tools/day_check.py result (its --out file) as DAY_CHECK. If it found the time FWHM falling with L2
-    phase, the opposite of all 8 archived days and of what the policy was chosen on, apply() refuses MBRL proposals:
-    they stay shadow (Ryan 12-08). BO, simplex and no action are not affected."""
+def load_day_check(path=None) -> dict:
+    """Load today's tools/day_check.py result (its --out file; by default today's newest plan.scan() result) as
+    DAY_CHECK. If it found the time FWHM falling with L2 phase, the opposite of all 8 archived days and of what the
+    policy was chosen on, MBRL stays shadow (Ryan 12-08): plan.block skips it, run() stops before it and apply() refuses
+    its proposals. BO, simplex and no action are not affected."""
     global DAY_CHECK
+    if path is None:
+        found = sorted((session.DATA / f"{datetime.date.today()}_S5").glob("scan_*/day_check.json"))
+        if not found:
+            raise FileNotFoundError(f"no plan.scan() day check today in {session.DATA}: plan.scan() first")
+        path = found[-1]
     DAY_CHECK = json.loads(Path(path).read_text())["summary"]
-    said = {True: "as on the archived days", False: "OPPOSITE: MBRL stays shadow", None: "not measured"}
-    print(f"day check: L2-phase sign {said[DAY_CHECK['l2_phase_time_fwhm_sign_ok']]}; "
+    said = {True: "as on the archived days", False: "OPPOSITE: MBRL stays shadow", None: "NOT MEASURED"}
+    print(f"day check ({path}): L2-phase sign {said[DAY_CHECK['l2_phase_time_fwhm_sign_ok']]}; "
           f"step setting {DAY_CHECK['step_setting']} ({DAY_CHECK['why']})")
     return DAY_CHECK
 
 
+GUARD = "the L2-sign guard: the day check found the time FWHM falling with L2 phase, opposite to every archived day"
+
+
+def guard_on() -> bool:
+    """Whether MBRL stays shadow today (load_day_check)."""
+    return DAY_CHECK is not None and DAY_CHECK.get("l2_phase_time_fwhm_sign_ok") is False
+
+
 def _sign_guard(controller: str) -> None:
-    if controller == "mbrl" and DAY_CHECK is not None and DAY_CHECK.get("l2_phase_time_fwhm_sign_ok") is False:
-        raise RuntimeError("the day check found the time FWHM falling with L2 phase (opposite to every archived day): "
-                           "MBRL proposals stay shadow (advise.DAY_CHECK)")
+    if controller == "mbrl" and guard_on():
+        raise RuntimeError(f"{GUARD}: MBRL proposals stay shadow (advise.DAY_CHECK)")
+
+
+def _guard_notes(scale: list) -> None:
+    """At an MBRL episode's start: the guard's state, loading today's newest scan if none is loaded (a restarted
+    kernel), and an armed step setting outside the policy's trained range."""
+    if DAY_CHECK is None:
+        try:
+            load_day_check()
+        except FileNotFoundError:
+            print("WARNING no day check (plan.scan(), then load_day_check()): the L2-sign guard is off")
+    if DAY_CHECK is not None and DAY_CHECK.get("l2_phase_time_fwhm_sign_ok") is None:
+        print("WARNING the day check did not measure the L2-phase sign: the L2-sign guard can't decide (scan again?)")
+    if guard_on():
+        print(f"{GUARD}: MBRL stays shadow, nothing it proposes is written")
+    trained = policy().manifest.get("envelope", {}).get("step_scale", {})
+    for control, kind, v in zip(policy().manifest["controls"], kinds(), scale or []):     # None: not armed
+        lo, hi = trained.get(control, (v, v))
+        if not lo - 1e-6 <= v <= hi + 1e-6:
+            print(f"WARNING {kind} armed at step setting {v}, outside the policy's trained {lo:.2f}-{hi:.2f}")
 
 
 def use_goal(name: str, controller: str = "mbrl") -> dict:
@@ -244,8 +276,8 @@ def use_goal(name: str, controller: str = "mbrl") -> dict:
     actuate.episode = name
     if controller == "mbrl" and POLICY in STAND_IN:
         print(f"policy {POLICY}: {STAND_IN[POLICY]}")
-    if controller == "mbrl" and DAY_CHECK is None:
-        print("no day check loaded (load_day_check()): the L2-sign guard is off")
+    if controller == "mbrl":
+        _guard_notes(scale)
     print(f"goal {name}, recorded {goal['time']}: "
           + ", ".join(f"{g['key']} {goal[g['key']]:.1f}" for g in policy().manifest["goals"]))
     return _log({"goal": name, "goal_record": goal, "kinds": kinds(), "goals": policy().manifest["goals"],
@@ -381,13 +413,17 @@ def apply(unattended: bool = False) -> dict:
         raise RuntimeError(f"proposal {p['proposal']} expired ({EXPIRE_S:.0f} s): not applied")
     with actuate.held_interrupt():
         try:
+            written = 0
             for i, (kind, change, step) in enumerate(zip(kinds(), p["change"], p["step"])):
                 if change == 0:
                     continue
                 n = int(np.ceil(abs(change) / step - 1e-9))         # 1 but for a BO or simplex move longer than a step
                 for _ in range(n):
+                    if written and kind.endswith("_A"):              # one amplitude step at a time (Ryan 12-09)
+                        time.sleep(actuate.AMPLITUDE_PAUSE_S)
                     actuate.move(kind, change / n, proposal=p["proposal"])
                     got[i] += change / n
+                    written += 1
         except Exception:
             _decide(p, "failed", got)
             end_episode()
@@ -441,6 +477,8 @@ def run(background, schedule: list | None = None, shots: int = session.SHOTS, mi
     if not armed:
         print("not armed: a watch, proposals logged and nothing written")
     stop, current, left, held, began = None, None, None, 0, time.time()
+    if armed and e["controller"] == "mbrl" and guard_on():
+        stop = GUARD
     try:
         while stop is None:
             if minutes is not None and time.time() - began >= 60 * minutes:

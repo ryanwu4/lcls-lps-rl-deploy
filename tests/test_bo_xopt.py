@@ -30,6 +30,11 @@ def episodes_apart():
     """conftest's would import advise, and with it pyepics: nothing here starts an episode."""
 
 
+@pytest.fixture(autouse=True)
+def test_policy():
+    """conftest's would import advise too: nothing here uses the policy."""
+
+
 def dump():
     """His run's VOCS, generator block and data rows (each variable and his objective, mse_lat_deter), in order."""
     d = yaml.safe_load(DUMP.read_text())

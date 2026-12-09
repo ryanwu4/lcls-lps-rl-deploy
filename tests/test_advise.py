@@ -1,6 +1,7 @@
 """Advise.py. Goals, episodes and proposals with stand-in readings (session.step replaced), checked against
 controller.py's bookkeeping; apply() and cycle() through actuate on the soft IOC; and a proposal from a real step() on
 the soft IOC replaying the 2026-03-23 shots."""
+import datetime
 import itertools
 import json
 import os
@@ -540,3 +541,18 @@ def test_day_check_with_the_opposite_l2_sign_keeps_mbrl_shadow(armed, monkeypatc
     assert [e for e in lines(ledger)[1:] if e["state"] == "done"] == []
     monkeypatch.setattr(advise, "DAY_CHECK", {**summary, "l2_phase_time_fwhm_sign_ok": True})
     assert advise.apply()["decision"] == "applied"
+
+
+@needs_lcls
+def test_amplitude_writes_are_paced(armed, monkeypatch):     # noqa: F811
+    """A proposal's amplitude writes after its first write wait AMPLITUDE_PAUSE_S; phase writes don't."""
+    _, ledger, _ = armed
+    monkeypatch.setattr(actuate, "AMPLITUDE_PAUSE_S", 0.3)
+    start(monkeypatch, fake(41.0), fake(42.0))
+    monkeypatch.setattr(advise.policy(), "act", lambda inputs: np.array([1.0, 1.0, 0.0, 0.0, 1.0, 0.0]))
+    advise.propose()
+    advise.apply()
+    done = [e for e in lines(ledger)[1:] if e["state"] == "done"]
+    assert [e["kind"] for e in done] == ["L1S_A", "L1S_P", "L2_A"]
+    t = [datetime.datetime.fromisoformat(e["time"]).timestamp() for e in done]
+    assert t[1] - t[0] < 0.3 <= t[2] - t[1]          # L1S_A first: no wait; L1S_P a phase; L2_A waits

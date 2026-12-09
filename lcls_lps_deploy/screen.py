@@ -35,6 +35,8 @@ EDGE_PX = 5             # crop_img_sc: the beam touches an edge if some row (col
 PEAK_MIN = 400.0                # counts: below this, missing beam
 SUM_RANGE = (1e5, 1e7)          # counts
 WIDTH_CUT = {"time_fwhm_px": 2.0, "energy_fwhm_px": 1.0}    # px: the training data's cut on each shot (a1_structure)
+BEAM_FREE_RMS = 60.0            # px: a crop with both rms widths above this is noise, no beam (the shot table's beam_free
+                                # frames read 70-78 px; every kept training shot, 9,595, reads 48 px or less on one axis)
 WIDTHS = ("time_fwhm_px", "energy_fwhm_px", "time_rms_px", "energy_rms_px", "time_w90_px", "energy_w90_px")
 
 
@@ -111,14 +113,17 @@ def shot_widths(image: np.ndarray) -> dict:
 
 def shot(data: np.ndarray, background: np.ndarray) -> dict:
     """One frame: its crop, its widths (None without a crop) and the first cut it fails, None if it is kept: "no beam"
-    (nothing to centre on, or not a 1024 x 1024 frame), "edge" (the beam touches a screen edge), "peak" (below
-    PEAK_MIN), "sum" (outside SUM_RANGE) or "widths" (a FWHM at or below WIDTH_CUT)."""
+    (nothing to centre on, or not a 1024 x 1024 frame), "edge" (the beam touches a screen edge), "no beam" again for a
+    crop of noise (both rms widths above BEAM_FREE_RMS: the training data's beam_free frames), "peak" (below PEAK_MIN),
+    "sum" (outside SUM_RANGE) or "widths" (a FWHM at or below WIDTH_CUT)."""
     c = crop(data, background)
     w = None if c.image is None else shot_widths(c.image)
     if w is None:
         rejected = "no beam"
     elif c.edges:
         rejected = "edge"
+    elif min(w["time_rms_px"], w["energy_rms_px"]) > BEAM_FREE_RMS:
+        rejected = "no beam"
     elif w["peak"] < PEAK_MIN:
         rejected = "peak"
     elif not SUM_RANGE[0] < w["sum"] < SUM_RANGE[1]:

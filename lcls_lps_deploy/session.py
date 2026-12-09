@@ -35,7 +35,8 @@ REPO = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("TWOBUNCH_DATA", REPO / "data"))
 
 # (module the package imports, its distribution name for the version)
-DEPENDENCIES = [("numpy", "numpy"), ("scipy", "scipy"), ("matplotlib", "matplotlib"), ("epics", "pyepics")]
+DEPENDENCIES = [("numpy", "numpy"), ("scipy", "scipy"), ("matplotlib", "matplotlib"), ("epics", "pyepics"),
+                ("pandas", "pandas"), ("xopt", "xopt"), ("torch", "torch")]      # the last three: BO (bo.py)
 # Channel Access settings. pyepics sets EPICS_CA_MAX_ARRAY_BYTES itself on its first CA call when it is
 # unset, so check_env reads these before importing anything.
 EPICS_VARS = ["EPICS_CA_ADDR_LIST", "EPICS_CA_AUTO_ADDR_LIST", "EPICS_CA_SERVER_PORT",
@@ -421,17 +422,17 @@ def jsonable(label: dict | None) -> dict | None:
     import numpy as np
     if label is None:
         return None
-    return {k: v.item() if isinstance(v, np.generic) else v for k, v in label.items() if np.ndim(v) == 0}
+    return {k: np.asarray(v).item() if isinstance(v, (np.generic, np.ndarray)) else v for k, v in label.items()
+            if np.ndim(v) == 0}
 
 
-def save_shots(folder: Path, frames: list) -> None:
+def save_shots(folder: Path, frames: list, t: str) -> None:
     """Every frame of a step in Zihan's notebook format: values_<time>_<k>_data.npy, k from 1, each a dict of the
     frame's label (pvs.SNAPSHOT, read right after it) and the frame itself under pvs.CAMERA, so his tools and
-    tools/day_check.py read our steps as they read his evaluations."""
+    tools/day_check.py read our steps as they read his evaluations. `t`: the step's time, as his isotime()."""
     import numpy as np
     from . import pvs
     folder.mkdir(parents=True, exist_ok=True)
-    t = datetime.datetime.now().astimezone().replace(microsecond=0).isoformat()
     for k, f in enumerate(frames, start=1):
         np.save(folder / f"values_{t}_{k}_data.npy", {**(f.label or {}), pvs.CAMERA: f.data}, allow_pickle=True)
 
@@ -527,9 +528,10 @@ def step(background: Background, shots: int = SHOTS, every_s: float | None = Non
                       "centre": [[s["crop"].x, s["crop"].y] for s in per],
                       "edges": [list(s["crop"].edges) for s in per],
                       "widths": [s["widths"] for s in per],
-                      "label": [jsonable(f.label) for f in capture.frames]}}
+                      "label": [jsonable(f.label) for f in capture.frames]},
+        "shots_time": datetime.datetime.now().astimezone().replace(microsecond=0).isoformat()}   # the shot files' <time>
     path = save_record("S5", "step", record)
-    save_shots(Path(shots_folder) if shots_folder else path.parent / "shots", capture.frames)
+    save_shots(Path(shots_folder) if shots_folder else path.parent / "shots", capture.frames, record["shots_time"])
     arrays = {"frames": np.stack([f.data for f in capture.frames]), **frame_arrays(capture)}
     if read.median is not None:
         arrays["median_kept"] = read.median

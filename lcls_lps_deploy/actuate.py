@@ -35,6 +35,9 @@ QUIET_S = 10.0          # arm() refuses if a setpoint updated in this long: a fe
 TOL = 1e-3              # in the knob's unit (deg, MeV): a setpoint must read back the value written within this. The
                         # checks read the setpoints written, never an RF readback, which jitters (L1X phase ~0.2 deg)
 UNDO_PAUSE_S = 1.0      # between undo_all()'s writes, so the setpoints step back at a pace the machine can follow
+AMPLITUDE_PAUSE_S = 1.0  # before an amplitude write that follows another write of the same move (a detune, BO's
+                         # multi-write moves): one MPS-sized step at a time (Ryan 12-09; Zihan: large amplitude steps trip MPS)
+
 
 _session: dict | None = None    # this process's armed session: name, ledger, kinds, limits
 writes = 0                      # writes this process has sent, in any session (advise.py checks readings against it)

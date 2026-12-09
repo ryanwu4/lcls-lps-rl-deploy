@@ -62,6 +62,8 @@ def test_policy(monkeypatch):
     monkeypatch.setattr(advise, "POLICY", TEST_POLICY)
     monkeypatch.setattr(advise, "DAY_CHECK", None)          # restored after each test, also after load_day_check()
     monkeypatch.setattr(pvs, "SNAPSHOT", LABEL)     # a short label: the full one's ~50 reads a frame slow the replay
+    from lcls_lps_deploy import actuate
+    monkeypatch.setattr(actuate, "AMPLITUDE_PAUSE_S", 0.0)  # test_amplitude_writes_are_paced sets its own
 
 
 @pytest.fixture(autouse=True)
