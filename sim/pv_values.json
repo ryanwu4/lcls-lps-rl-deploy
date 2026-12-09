@@ -1,0 +1,235 @@
+{
+ "about": "Starting values of the PVs the package reads, for the flight sim (sim/build_plant.py): the medians of Zihan's 2026-03-23 BO run's snapshots, and stand-ins where it recorded none (marked).",
+ "left_out": [
+  "TCAV:DMP0:360:0:FB_FAST_AACTCUHBR",
+  "TCAV:DMP0:360:0:FB_FAST_PACTCUHBR",
+  "TCAV:DMPH:360:0:AACTCUHBR",
+  "TCAV:DMPH:360:0:PACTCUHBR",
+  "OTRS:DMPH:695:Image:TimeStampStr",
+  "OTRS:DMPH:695:RESOLUTION.EGU",
+  "PATT:SYS1:1:NSECHSTBR",
+  "PATT:SYS1:1:SECHSTBR"
+ ],
+ "pvs": {
+  "OTRS:DMPH:695:Image:UniqueId_RBV": {
+   "value": 69555.0,
+   "from": "2026-03-23"
+  },
+  "OTRS:DMPH:695:RESOLUTION": {
+   "value": 27.47,
+   "from": "2026-03-23"
+  },
+  "OTRS:DMPH:695:Image:ArraySize0_RBV": {
+   "value": 1024.0,
+   "from": "2026-03-23"
+  },
+  "OTRS:DMPH:695:Image:ArraySize1_RBV": {
+   "value": 1024.0,
+   "from": "2026-03-23"
+  },
+  "TCAV:DMPH:360:0:FB_FAST_AACTCUHBR": {
+   "value": 50.0,
+   "from": "stand-in"
+  },
+  "TCAV:DMPH:360:0:FB_FAST_PACTCUHBR": {
+   "value": 80.0,
+   "from": "stand-in"
+  },
+  "ACCL:LI21:1:L1S_ADES": {
+   "value": 105.68108963421864,
+   "from": "2026-03-23 (ACCL:LI21:1:L1S_ADES:SETDATA_0)"
+  },
+  "ACCL:LI21:1:L1S_PDES": {
+   "value": -26.05512057404799,
+   "from": "2026-03-23 (ACCL:LI21:1:L1S_PDES:SETDATA_0)"
+  },
+  "ACCL:LI21:180:L1X_ADES": {
+   "value": 18.6,
+   "from": "stand-in"
+  },
+  "ACCL:LI21:180:L1X_PDES": {
+   "value": -165.0,
+   "from": "stand-in"
+  },
+  "ACCL:LI22:1:ADES": {
+   "value": 5238.989583510276,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI22:1:PDES": {
+   "value": -37.106242110556344,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI21:1:L1S_A": {
+   "value": 105.67369527132233,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI21:1:L1S_P": {
+   "value": -26.06393780811445,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI21:180:L1X_A": {
+   "value": 18.56411462927446,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI21:180:L1X_P": {
+   "value": -164.1391672366708,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI22:1:A_SUM": {
+   "value": 5239.279655093887,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI22:1:P_SUM": {
+   "value": -37.711760950999164,
+   "from": "2026-03-23"
+  },
+  "BLEN:LI21:265:AIMAXCUHBR": {
+   "value": NaN,
+   "from": "2026-03-23"
+  },
+  "BLEN:LI24:886:BIMAXCUHBR": {
+   "value": 2953.8666331876757,
+   "from": "2026-03-23"
+  },
+  "TORO:CLTH:108:TMIT": {
+   "value": 1049138945.5303954,
+   "from": "2026-03-23"
+  },
+  "BPMS:IN20:731:X": {
+   "value": 0.0,
+   "from": "stand-in"
+  },
+  "BPMS:LI21:233:X": {
+   "value": 0.0,
+   "from": "stand-in"
+  },
+  "BPMS:LI24:801:X": {
+   "value": -0.21288619935512543,
+   "from": "2026-03-23"
+  },
+  "BPMS:LTUH:250:X": {
+   "value": 0.0,
+   "from": "stand-in"
+  },
+  "LION:LI24:708:VACT": {
+   "value": 0.2784771496147097,
+   "from": "2026-03-23"
+  },
+  "CBLM:UNDS:2610:I1_LOSS": {
+   "value": 0.0,
+   "from": "2026-03-23"
+  },
+  "BCS:IN20:1:BEAMPERM": {
+   "value": 1.0,
+   "from": "stand-in"
+  },
+  "GDET:FEE1:361:ENRC": {
+   "value": -7.841571539302095e-05,
+   "from": "2026-03-23"
+  },
+  "OTRS:DMPH:695:SUM": {
+   "value": 592043.5011114713,
+   "from": "2026-03-23"
+  },
+  "OTRS:DMPH:695:X": {
+   "value": 5.262852776212521,
+   "from": "2026-03-23"
+  },
+  "OTRS:DMPH:695:Y": {
+   "value": -2.518790622669301,
+   "from": "2026-03-23"
+  },
+  "OTRS:DMPH:695:XRMS": {
+   "value": 677.148405990608,
+   "from": "2026-03-23"
+  },
+  "OTRS:DMPH:695:YRMS": {
+   "value": 275.6667919506316,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:S3DES": {
+   "value": 200.0,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:S5DES": {
+   "value": 3300.0,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:A4P1_S": {
+   "value": 5233.475920498719,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:A4P2_S": {
+   "value": 5230.14921086537,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:A4P3_S": {
+   "value": 5202.5219128,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:A4P4_S": {
+   "value": 5232.688839904924,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:A5P1_S": {
+   "value": -36.88834468290647,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:A5P2_S": {
+   "value": -39.34554539490626,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:A5P3_S": {
+   "value": -37.6499463,
+   "from": "2026-03-23"
+  },
+  "FBCK:FB04:LG01:A5P4_S": {
+   "value": -36.89481294883029,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI21:1:L1S_ADES:SETDATA_0": {
+   "value": 105.68108963421864,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI21:1:L1S_PDES:SETDATA_0": {
+   "value": -26.05512057404799,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI22:1:ADES:SETDATA_0": {
+   "value": 5238.989583510276,
+   "from": "2026-03-23"
+  },
+  "ACCL:LI22:1:PDES:SETDATA_0": {
+   "value": -37.106242110556344,
+   "from": "2026-03-23"
+  },
+  "SIOC:SYS0:ML04:AO401": {
+   "value": 3300.0,
+   "from": "2026-03-23"
+  },
+  "SIOC:SYS0:ML04:AO403": {
+   "value": 225.0,
+   "from": "2026-03-23"
+  },
+  "SIOC:SYS0:ML01:AO971": {
+   "value": 48.98678636991343,
+   "from": "2026-03-23"
+  },
+  "CAMR:IN20:186:RESOLUTION": {
+   "value": 9.0,
+   "from": "2026-03-23"
+  },
+  "OTRS:DMPH:695:Image:TimeStamp_RBV": {
+   "value": 1774352993.963423,
+   "from": "2026-03-23"
+  },
+  "CAMR:IN20:186:N_OF_ROW": {
+   "value": 480.0,
+   "from": "2026-03-23"
+  },
+  "CAMR:IN20:186:N_OF_COL": {
+   "value": 640.0,
+   "from": "2026-03-23"
+  }
+ }
+}
