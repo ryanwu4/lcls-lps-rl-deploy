@@ -33,7 +33,9 @@ from . import actuate, advise, session
 CONTROLLERS = ("mbrl", "bo", "none")                # a block's controllers: the policy, Zihan's BO, no action; simplex
                                                     # by controllers=("mbrl", "simplex", "none")
 # Each block's detune per knob (pvs.WRITE's unit), drawn uniformly between these (the policy's knobs scaled together),
-# each knob's sign at random (FACET's rule: a quarter to a half of the default budget)
+# each knob's sign at random but L2 phase's opposite to L1S phase's: their time-FWHM slopes have opposite signs on all
+# 6 archived plants, so same signs nearly cancel (12-09 audit; FACET's same-sign detunes started at the goal, 12-03)
+# (FACET's rule: a quarter to a half of the default budget)
 DETUNE = {"L1S_A": (0.25, 0.5), "L1S_P": (0.25, 0.5), "L1X_A": (0.25, 0.5), "L1X_P": (0.75, 1.5), "L2_A": (5.0, 10.0),
           "L2_P": (0.25, 0.5)}
 PROPOSALS = 32                                      # per return trial, as at FACET
@@ -59,6 +61,8 @@ def block(background, goal: str = "return", shots: int = session.SHOTS, controll
     size = rng.uniform()
     detune = {k: float(rng.choice([-1, 1]) * (DETUNE[k][0] + size * (DETUNE[k][1] - DETUNE[k][0])))
               for k in advise.kinds()}
+    if {"L1S_P", "L2_P"} <= set(detune):                # opposite signs: theirs cancel in the widths (FACET's 12-03 lesson)
+        detune["L2_P"] = -np.sign(detune["L1S_P"]) * abs(detune["L2_P"])
     order = [str(c) for c in rng.permutation(list(controllers))]
     block_id = datetime.datetime.now().isoformat(timespec="seconds")   # the block's trials share it (monitor.py)
     _record_goal(background, goal, shots)
@@ -193,8 +197,9 @@ def scan(background, kind: str = "L2_P", span: float = 0.5, step: float = 0.1, s
             r = session.step(background, shots, shots_folder=folder)
             if r.record["valid"]:
                 valid.add(r.record["shots_time"])
-    finally:
-        actuate.undo_all()
+    finally:                                            # after a failed write actuate has disarmed: its error shows
+        if actuate.state()["armed"]:
+            actuate.undo_all()
     spec = importlib.util.spec_from_file_location("day_check", Path(__file__).parents[1] / "tools" / "day_check.py")
     day_check = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(day_check)

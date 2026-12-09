@@ -35,7 +35,8 @@ REPO = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("TWOBUNCH_DATA", REPO / "data"))
 
 # (module the package imports, its distribution name for the version)
-DEPENDENCIES = [("numpy", "numpy"), ("scipy", "scipy"), ("matplotlib", "matplotlib"), ("epics", "pyepics")]
+DEPENDENCIES = [("numpy", "numpy"), ("scipy", "scipy"), ("matplotlib", "matplotlib"), ("epics", "pyepics"),
+                ("pandas", "pandas"), ("xopt", "xopt"), ("torch", "torch")]      # the last three: BO (bo.py)
 # Channel Access settings. pyepics sets EPICS_CA_MAX_ARRAY_BYTES itself on its first CA call when it is
 # unset, so check_env reads these before importing anything.
 EPICS_VARS = ["EPICS_CA_ADDR_LIST", "EPICS_CA_AUTO_ADDR_LIST", "EPICS_CA_SERVER_PORT",

@@ -8,9 +8,13 @@ from lcls_lps_deploy import session
 
 
 def test_check_env():
+    """Every dependency is either found (with its version) or an import error; here the BO ones (pandas, Xopt, torch),
+    which the ACR environment has and the pixi one doesn't, may be missing, the others not."""
     env = session.check_env()
-    assert env["import_errors"] == {}
-    assert set(env["packages"]) == {"numpy", "scipy", "matplotlib", "pyepics"}
+    bo = {"pandas", "xopt", "torch"}
+    assert set(env["import_errors"]) <= bo
+    assert set(env["packages"]) | set(env["import_errors"]) == {d for _, d in session.DEPENDENCIES}
+    assert {"numpy", "scipy", "matplotlib", "pyepics"} <= set(env["packages"])
     assert set(env["epics_env"]) == set(session.EPICS_VARS)
     assert re.fullmatch(r"[0-9a-f]{64}", env["code_sha256"])
     assert re.fullmatch(r"[0-9a-f]{40}|unknown", env["git_commit"])
