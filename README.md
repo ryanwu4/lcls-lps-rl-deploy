@@ -79,7 +79,7 @@ Uses the ACR production Python environment as it is; nothing is installed. Get t
 ```
 tmux new -s lps
 # activate the ACR production Python environment
-export TWOBUNCH_DATA=$PWD/data          # the repo's data/ until a shared area is chosen (docs/LCLS_DIFFERENCES.md)
+mkdir -p /u1/lcls/physics/data/lps_rl && export TWOBUNCH_DATA=/u1/lcls/physics/data/lps_rl    # as FACET's /u1/facet/physics/data/twobunch_rl
 PORT=8890                     # a fixed port: the one the SSH tunnel forwards
 jupyter notebook --no-browser --port=$PORT
 ```

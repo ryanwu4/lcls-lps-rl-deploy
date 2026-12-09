@@ -199,8 +199,8 @@ Not taken, and why:
 6. **The read interval** (`acquire.EVERY_S` = 1 s) and whether the camera's image PV publishes distinct frames at that rate; whether its timestamps carry the pulse ID.
 7. **BO**: its objective on the day: DECIDED by Ryan 12-08, his `mse_fwhm` (the default now). Still open: its initial points (the start three times, or three random points near it as in his 2_mse_lat run); `n_init` 3; unseeded on the day.
 8. **The return-trial detune**: all the policy's knobs together at a quarter to a half of each default budget (FACET's rule), or along the strong direction only (L2 φ, L1S φ).
-9. **The records directory** on lcls-srv01 (`TWOBUNCH_DATA`), and its free space (about 5 MB a step with the raw frames).
-10. **The ACR environment on lcls-srv01**: whether it is the one Zihan's notebook ran in (python 3.12, Xopt 2.7.0), and its versions against the pins (`check_env()`).
+9. **The records directory** on lcls-srv01 (`TWOBUNCH_DATA`): DECIDED by Ryan 12-08, a place like the FACET campaign's (`/u1/facet/physics/data/twobunch_rl`): `/u1/lcls/physics/data/lps_rl` (README). Still to check on the host: that `/u1/lcls/physics` exists and is writable, and its free space (about 5 MB a step with the raw frames).
+10. **The ACR environment on lcls-srv01** (Ryan 12-08: run on the LCLS production Python, as at FACET; pixi is for the tests here): whether it is the one Zihan's notebook ran in (python 3.12, Xopt 2.7.0), and its versions against the pins (`check_env()`).
 11. **The policy**: the trained one's name, its `envelope` (setpoints, budget, step setting, goal range, step period), and the phases-only version; `episodes.npz` from the exporter.
 12. **The XTCAV names**: each capture monitors all three, and one that never connects costs up to 2 s of `machine.updates`' connection deadline per step (and per `peek()`); once `check_pvs()` shows which answers, trim `pvs.TCAV` to it.
 13. **The package name**: DECIDED by Ryan 12-08: `lcls_lps_deploy` (pixi project `lcls-lps-deploy`).
