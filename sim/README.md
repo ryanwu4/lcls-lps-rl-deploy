@@ -36,7 +36,7 @@ and on your laptop `SERVER=you@your-server && ssh -N -L 8891:localhost:8891 $SER
 
 - **The machine is its own process.** `sim.start()` launches `sim/server.py` in the background; it outlives the notebook and kernel that started it, as the real machine does when a kernel dies, until `sim.stop()`. Its log is `data/sim/<date>_SIM/server_<time>.log`.
 - **Each kernel has to be attached.** `attach()` points the kernel's EPICS at the sim and its records (`session.DATA`) at `data/sim/`. `sim.start()` and the flight-sim kernel call it for you, before anything reads a PV (pyepics fixes its addresses at the first Channel Access call).
-- **Speeds.** Frames come 5 a second of wall time either way. In fast mode the machine clock, and so the drift, runs 4× the wall clock; in real mode 1×. A step takes about 6–11 s (5 s settling after a write, then 5 shots 1 s apart).
+- **Speeds.** Frames come 5 a second of wall time either way. In fast mode the machine clock, and so the drift, runs 4× the wall clock; in real mode 1×. A step takes about 5–10 s (5 s settling after a write, then 5 shots 0.2 s apart, 1 s after a rejected one).
 - **The beam drifts** as the training env assumed: the phases by a mean-reverting 0.34° rms (30 min), the widths by 7 % rms, in the nominal setting; `sim.ops("drift", "quiet")`, `"stressed"` or `"none"` change it.
 - **Records** go to `data/sim/` in the checkout, laid out as `$TWOBUNCH_DATA` would be on the host.
 - **Truth** is what the operator can't see: `sim.truth()` gives the knobs' change the beam sees, what moved them (written, drift, jumps) and the plant's widths; `sim.history()` plots that against the session's step readings and goals.
