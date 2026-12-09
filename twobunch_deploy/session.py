@@ -1,19 +1,16 @@
 """Calls the notebooks make:
 - check_env(): where and with what a session runs; save_record() saves records under DATA
-- capture_test() of the camera frames and pulse IDs; geometry_test() of the camera settings and the hand crop
-- backgrounds (take_background, pedestal, load_background), peek() and processing_test(); peek() shows the newest
-  frame's TCAV tag
-- tcav_test() of the TCAV readbacks and tags
+- capture_test() of the camera frames and pulse IDs; geometry_test() of the camera settings and the crop
+- backgrounds (take_background, pedestal, load_background), peek() and processing_test()
+- tcav_test() of the XTCAV readbacks
 - step(), one measurement step
-- phases_test() of the L1 and L2 PVs, drift_test() of the bunch-length and drift PVs, optics_test() of the magnets;
-  step() records all of them
+- phases_test() of the RF PVs, drift_test() of the bunch-length and beam PVs; step() records all of them
 - check_pvs() and status() for the console; watch() and peek_strip() to look at the frames between steps
-- hold_test() and staircase() for the write sessions with the beam stopped at TD11 (the writes themselves are in
-  actuate.py)
-- start_pv_log() and stop_pv_log(), an optional record of the phase, bunch-length and TCAV PVs over a whole session
+- hold_test() and staircase() for the write session (the writes themselves are in actuate.py)
+- start_pv_log() and stop_pv_log(), an optional record of the RF, bunch-length, beam and XTCAV PVs over a whole session
 
 Records go in folders by kind, data/<date>_<kind>/ (S1 to S9 for the camera and PV checks and the steps, V2 for the
-writes, goals' episodes and plans): the folder names of the first sessions, kept so records stay comparable."""
+writes, goals' episodes and plans): the folder names of the FACET runner, kept so the tools read both."""
 from __future__ import annotations
 
 import datetime
@@ -33,9 +30,8 @@ from typing import NamedTuple
 
 REPO = Path(__file__).resolve().parents[1]
 # Where every record goes, the armed-session lock, the ledgers and the goals among them: the repo's data/, or
-# TWOBUNCH_DATA when it is set. On srv01 it is set before Jupyter starts, so every kernel shares one directory: the
-# shared area /u1/facet/physics/data/twobunch_rl, since srv01's own disk has 4-8 GB free and two days of steps take
-# 15-40 GB (ops, 12-01). The docstrings below say data/ for it.
+# TWOBUNCH_DATA when it is set. On the host it is set before Jupyter starts, so every kernel shares one directory (a
+# shared area with room for the steps: lcls-srv01's is still to be chosen). The docstrings below say data/ for it.
 DATA = Path(os.environ.get("TWOBUNCH_DATA", REPO / "data"))
 
 # (module the package imports, its distribution name for the version)
@@ -44,10 +40,11 @@ DEPENDENCIES = [("numpy", "numpy"), ("scipy", "scipy"), ("matplotlib", "matplotl
 # unset, so check_env reads these before importing anything.
 EPICS_VARS = ["EPICS_CA_ADDR_LIST", "EPICS_CA_AUTO_ADDR_LIST", "EPICS_CA_SERVER_PORT",
               "EPICS_CA_MAX_ARRAY_BYTES", "PYEPICS_LIBCA"]
-# Pulse IDs count the 360 Hz pulses from 0 to 131039, then wrap. At 10 Hz, consecutive frames are 36 apart.
+# Pulse IDs count the 360 Hz pulses from 0 to 131039, then wrap. At 120 Hz consecutive shots are 3 apart.
 PULSE_ID_PERIOD = 131040
-PULSE_IDS_PER_FRAME = 36
 PULSES_PER_SECOND = 360
+SHOTS = 5               # shots per step: the archive's evaluations, and Zihan's get_img_and_proc_averaged
+SETTLE_S = 5.0          # s from a write to the step's first frame: Zihan's evaluation sleeps 5 s after its writes
 
 
 def check_env() -> dict:
@@ -110,35 +107,32 @@ def save_record(stage: str, name: str, record: dict) -> Path:
 
 
 def pulse_id_steps(pulse_ids: list[int]) -> dict[int, int]:
-    """How often each step between consecutive pulse IDs occurs, counted across the wrap.
-
-    36 is the next frame and 72 one frame missed. The IOC sometimes stamps a frame with a neighbouring
-    pulse ID: in the 33,779 frames of the DAQ runs, two consecutive frames shared an ID 6 times (a 0 step,
-    with a 72 just before it in TEST_15668) and a frame was one pulse early twice (a 35 step, then a 37).
-    """
+    """How often each step between consecutive pulse IDs occurs, counted across the wrap."""
     steps = Counter((b - a) % PULSE_ID_PERIOD for a, b in zip(pulse_ids, pulse_ids[1:]))
     return dict(sorted(steps.items()))
 
 
-def capture_test(seconds: float = 30, n_saved: int = 10) -> dict:
-    """Capture the DTOTR2 camera for `seconds` and summarise what arrived.
+def capture_test(shots: int = 30, every_s: float | None = None, n_saved: int = 5) -> dict:
+    """Read `shots` distinct camera frames (machine.frames, `every_s` apart) and summarise what arrived: how many, the
+    camera's frame counter before and after (the frames it published meanwhile), the pulse-ID steps between them, how
+    old each frame was when it arrived, and the data's type, size and range.
 
-    Saves the summary to data/<date>_S1/capture_test_<HHMMSS>.json and, next to it (.npz), every frame's
-    pulse ID, timestamp and arrival time, plus `n_saved` raw frames spread over the capture.
+    Saves the summary to data/<date>_S1/capture_test_<HHMMSS>.json and, next to it (.npz), every frame's pulse ID,
+    timestamp and arrival time, plus `n_saved` raw frames spread over the capture.
     """
     import numpy as np                  # imported here, so that check_env() runs even without numpy or pyepics
-    from . import machine
+    from . import acquire, machine, pvs
 
-    frames = machine.frames(seconds)
-    summary = {"seconds": seconds, "frames": len(frames)}
+    every_s = acquire.EVERY_S if every_s is None else every_s
+    counter = machine.get(pvs.CAMERA_COUNTER)
+    start = time.time()
+    frames = machine.frames(shots, every_s)
+    summary = {"shots": shots, "every_s": every_s, "frames": len(frames), "seconds": time.time() - start,
+               "counter": [counter, machine.get(pvs.CAMERA_COUNTER)]}
     if frames:
-        steps = pulse_id_steps([f.pulse_id for f in frames])
-        per_frame = max(steps, key=steps.get) if steps else PULSE_IDS_PER_FRAME   # the beam rate's: 36 at 10 Hz
-        expected = sum(s * n for s, n in steps.items()) // per_frame + 1
         latency = [f.received - f.timestamp for f in frames]
         summary.update({
-            "capture_fraction": len(frames) / expected, "pulse_ids_per_frame": per_frame,
-            "pulse_id_steps": steps,
+            "pulse_id_steps": pulse_id_steps([f.pulse_id for f in frames]),
             "latency_s": {"first": latency[0], "median": float(np.median(latency)), "max": max(latency)},
             "dtype": str(frames[0].data.dtype),
             "lengths": sorted({f.data.size for f in frames}),
@@ -155,174 +149,172 @@ def capture_test(seconds: float = 30, n_saved: int = 10) -> dict:
     return summary
 
 
-def geometry_test(seconds: float = 3) -> dict:
-    """The camera settings, then the hand crop of every frame captured for `seconds` (screen.trained_frame).
+def geometry_test(shots: int = 3, background: Background | None = None) -> dict:
+    """The camera settings against the archive's (screen.TRAINED), then the crop of each of `shots` frames
+    (screen.crop): where the beam sits on the screen and which edges it touches. Without a background, a zero one.
 
-    Saves the summary to data/<date>_S2/geometry_test_<HHMMSS>.json and, next to it, every frame's pulse ID,
-    the newest raw frame and every frame's hand crop (.npz), and viz.geometry's figure of the newest frame
-    (.png).
+    Saves the summary to data/<date>_S2/geometry_test_<HHMMSS>.json and, next to it, every frame's pulse ID and the
+    newest raw frame (.npz), and viz.geometry's figure of the newest frame (.png).
     """
     import numpy as np                  # imported here, so that check_env() runs even without them
     from . import machine, screen, viz
 
     camera = machine.camera_settings()
-    frames = machine.frames(seconds)
+    frames = machine.frames(shots, 0.2)
     if not frames:
-        raise NoFrames(f"no frame in {seconds} s: is the camera publishing?")
-    trained = np.stack([screen.trained_frame(f.data, camera) for f in frames])
+        raise NoFrames("no frame: is the camera publishing?")
+    image = np.zeros(screen.SHAPE) if background is None else background.image
+    crops = [screen.crop(f.data, image) for f in frames]
     summary = {"camera": camera, "trained": screen.TRAINED,
                "differs": [k for k in screen.TRAINED if camera[k] != screen.TRAINED[k]],
-               "frames": len(frames), "trained_shape": list(trained.shape[1:])}
+               "frames": len(frames), "sizes": sorted({f.data.size for f in frames}),
+               "centres": [[c.x, c.y] for c in crops], "edges": [list(c.edges) for c in crops],
+               "background": None if background is None else background.path}
     path = save_record("S2", "geometry_test", summary)
-    np.savez_compressed(path.with_suffix(".npz"), pulse_id=[f.pulse_id for f in frames], raw=frames[-1].data,
-                        trained=trained)
-    fig = viz.geometry(frames[-1].data, camera, f"DTOTR2, pulse ID {frames[-1].pulse_id}")
+    np.savez_compressed(path.with_suffix(".npz"), pulse_id=[f.pulse_id for f in frames], raw=frames[-1].data)
+    fig = viz.geometry(frames[-1].data, crops[-1], f"XTCAV screen, pulse ID {frames[-1].pulse_id}")
     fig.savefig(path.with_suffix(".png"))
     return summary
 
 
 class NoFrames(RuntimeError):
-    """A step got no camera frame: the camera isn't publishing (or the beam rate is 0). advise.run() and plan count it
-    as an acquisition hold, as a step whose TCAV or camera readbacks didn't answer (TimeoutError)."""
+    """A step got no camera frame: the camera isn't publishing. advise.run() and plan count it as an acquisition hold,
+    as a step whose camera readbacks didn't answer (TimeoutError)."""
 
 
 class Background(NamedTuple):
-    """A background for screen.process, as take_background(), pedestal() and load_background() return it."""
-    image: np.ndarray   # subtracted from each hand crop; 0 in the padding rows
-    path: str           # the .npz it is saved in
+    """A background for screen.crop, as take_background(), pedestal() and load_background() return it."""
+    image: np.ndarray   # subtracted from each 1024 x 1024 frame
+    path: str           # the .npz it is saved in (or the .npy of Zihan's notebook)
     record: dict        # the JSON record saved next to it: how it was taken, and the camera settings then
 
 
-def hand_crops(seconds: float):
-    """The camera readbacks, every frame captured for `seconds` after them, and each frame's hand crop."""
+def screen_frames(shots: int, every_s: float):
+    """The camera readbacks, and `shots` frames read after them, each as a 1024 x 1024 array."""
     import numpy as np
     from . import machine, screen
 
     camera = machine.camera_settings()
-    frames = machine.frames(seconds)
+    frames = machine.frames(shots, every_s)
     if not frames:
-        raise NoFrames(f"no frame in {seconds} s: is the camera publishing?")
-    return camera, frames, np.stack([screen.trained_frame(f.data, camera) for f in frames])
+        raise NoFrames("no frame: is the camera publishing?")
+    return camera, frames, np.stack([np.asarray(f.data).reshape(screen.SHAPE) for f in frames])
 
 
-def take_background(seconds: float = 5) -> Background:
-    """A background taken with no beam on DTOTR2 (ops block it, or a beam-off window): the mean of the hand
-    crops of every frame captured for `seconds`.
+def take_background(shots: int = 50, every_s: float = 0.5) -> Background:
+    """A background taken with no beam on the screen (ops block it, or a beam-off window): the mean of `shots` frames
+    read `every_s` apart, as Zihan's notebook takes its 50 (it averages 49 of them and a zero frame: 2 % low).
 
     Nothing here checks that the frames have no beam: the console's background checklist does, from the record and
     the figure.
     Saves data/<date>_S3/background_<HHMMSS>.json, .npz and .png (save_background).
     """
-    camera, frames, crops = hand_crops(seconds)
-    return save_background("background", crops.mean(axis=0), camera, frames, crops)
+    camera, frames, images = screen_frames(shots, every_s)
+    return save_background("background", images.mean(axis=0), camera, frames, images)
 
 
-def pedestal(seconds: float = 5) -> Background:
-    """A constant background, for a session without a beam-off window: the median of every hand-crop pixel of
-    every frame captured for `seconds` with beam on (screen.pedestal).
+def pedestal(shots: int = 10, every_s: float = 0.5) -> Background:
+    """A constant background, for a session without a beam-off window: the median of every pixel of `shots` frames
+    with beam on. The beam covers a few percent of the screen, so the median is the dark level; the crop subtracts the
+    top rows' mean after it anyway.
 
-    Records the fraction of pixels THRESHOLD or more above the median: the beam's share of the crop, a few percent
-    in the DAQ runs. Saves data/<date>_S3/pedestal_<HHMMSS>.json, .npz and .png (save_background).
+    Records the fraction of pixels THRESHOLD x the top rows' mean or more: the beam's share of the screen. Saves
+    data/<date>_S3/pedestal_<HHMMSS>.json, .npz and .png (save_background).
     """
     import numpy as np
     from . import screen
 
-    camera, frames, crops = hand_crops(seconds)
-    image = screen.pedestal(crops)
-    rows = screen.PIXEL_ROWS
-    above = float(np.mean(crops[:, :rows] - image[:rows] >= screen.THRESHOLD))
-    return save_background("pedestal", image, camera, frames, crops, fraction_above_threshold=above)
+    camera, frames, images = screen_frames(shots, every_s)
+    image = np.full(screen.SHAPE, float(np.median(images)))
+    above = float(np.mean(images >= screen.THRESHOLD * images[:, :screen.TOP_ROWS].mean()))
+    return save_background("pedestal", image, camera, frames, images, fraction_above_threshold=above)
 
 
-def save_background(name: str, image: np.ndarray, camera: dict, frames: list, crops: np.ndarray,
-                    **extra) -> Background:
+def save_background(name: str, image: np.ndarray, camera: dict, frames: list, images: np.ndarray,
+                    n_saved: int = 5, **extra) -> Background:
     """Save a background to data/<date>_S3/<name>_<HHMMSS>: the record (.json: camera settings, frame count, each
-    frame's max and mean, the background's min, mean and max, and `extra`), the background with every frame's
-    hand crop and pulse ID (.npz), and viz.background's figure (.png)."""
+    frame's max and mean, the background's min, mean and max, and `extra`), the background with `n_saved` of its frames
+    and every frame's pulse ID (.npz), and viz.background's figure (.png)."""
     import numpy as np
-    from . import screen, viz
+    from . import viz
 
-    pixels = image[:screen.PIXEL_ROWS]
-    record = {"camera": camera, "frames": len(frames), "frame_max": [int(c.max()) for c in crops],
-              "frame_mean": [round(float(c[:screen.PIXEL_ROWS].mean()), 2) for c in crops],
-              "background": {"min": float(pixels.min()), "mean": float(pixels.mean()), "max": float(pixels.max())},
+    record = {"camera": camera, "frames": len(frames), "frame_max": [int(f.max()) for f in images],
+              "frame_mean": [round(float(f.mean()), 2) for f in images],
+              "background": {"min": float(image.min()), "mean": float(image.mean()), "max": float(image.max())},
               **extra}
     path = save_record("S3", name, record)
-    np.savez_compressed(path.with_suffix(".npz"), background=image, crops=crops,
+    np.savez_compressed(path.with_suffix(".npz"), background=image, frames=images[:n_saved].astype(np.int16),
                         pulse_id=[f.pulse_id for f in frames])
     brightest = int(np.argmax(record["frame_max"]))
-    fig = viz.background(image, crops[brightest], f"{path.stem}: {len(frames)} frames; "
+    fig = viz.background(image, images[brightest], f"{path.stem}: {len(frames)} frames; "
                          f"brightest pulse ID {frames[brightest].pulse_id}")
     fig.savefig(path.with_suffix(".png"))
     return Background(image, str(path.with_suffix(".npz")), record)
 
 
 def load_background(path: str | Path) -> Background:
-    """A background saved by take_background() or pedestal() (its .npz), with its record."""
+    """A background saved by take_background() or pedestal() (its .npz), with its record; or the .npy of Zihan's
+    notebook (bkgrnd_img_avg.npy, 1024 x 1024), with an empty record."""
     import numpy as np
 
     path = Path(path)
+    if path.suffix == ".npy":
+        return Background(np.load(path).reshape(1024, 1024), str(path), {})
     with np.load(path) as saved:
         image = saved["background"]
     return Background(image, str(path), json.loads(path.with_suffix(".json").read_text()))
 
 
-def peek(background: Background, seconds: float = 0.5) -> dict:
-    """The newest frame through the processing, drawn with its energy cut and band statistics (newest), with
-    its TCAV tag and readbacks.
+def peek(background: Background) -> dict:
+    """The newest frame through the processing, drawn with its crop, projections and widths (newest).
 
-    Captures for `seconds` with the TCAV readbacks (acquire.capture) and takes the last frame. Saves the summary to
-    data/<date>_S3/peek_<HHMMSS>.json and, next to it, the raw frame and its hand crop (.npz) and the figure (.png).
+    Captures one frame with the PVs (acquire.capture). Saves the summary to data/<date>_S3/peek_<HHMMSS>.json and, next
+    to it, the raw frame and its crop (.npz) and the figure (.png).
     """
     import numpy as np
     from . import acquire
 
-    capture = acquire.capture(seconds)
+    capture = acquire.capture(1)
     if not capture.frames:
-        raise NoFrames(f"no frame in {seconds} s: is the camera publishing?")
+        raise NoFrames("no frame: is the camera publishing?")
     summary, crop, fig = newest(capture, background)
     path = save_record("S3", "peek", summary)
-    np.savez_compressed(path.with_suffix(".npz"), raw=capture.frames[-1].data, crop=crop)
+    np.savez_compressed(path.with_suffix(".npz"), raw=capture.frames[-1].data,
+                        crop=np.zeros(0) if crop.image is None else crop.image)
     fig.savefig(path.with_suffix(".png"))
     return summary
 
 
 def newest(capture, background: Background):
-    """A capture's last frame through the processing, for peek() and watch(): its summary, its hand crop and its figure
-    (viz.peek). The cut is the frame's own valley and the frame is not row-corrected: one frame has neither a step cut
-    nor an off reference (step() has both)."""
-    import numpy as np
-    from . import screen, viz
+    """A capture's last frame through the processing, for peek() and watch(): its summary, its crop and its figure
+    (viz.peek)."""
+    from . import acquire, pvs, screen, viz
 
-    frame, camera = capture.frames[-1], capture.camera
-    crop = screen.trained_frame(frame.data, camera)
+    frame = capture.frames[-1]
     start = time.perf_counter()
-    processed = screen.process(crop, background.image)
-    valley = screen.regions(processed)
-    x = screen.x_positions(camera["RESOLUTION"])
-    stats = None if valley.cut is None else screen.band_stats(processed, x, valley.cut)
+    s = screen.shot(frame.data, background.image)
     processing_s = time.perf_counter() - start
-    amplitude, phase = float(capture.amplitude[-1]), float(capture.phase[-1])
+    tcav = {name: acquire.summarise(capture.updates, name).get("median") for name in pvs.TCAV_AMPLITUDES}
+    c = s["crop"]
     summary = {"pulse_id": frame.pulse_id, "age_s": frame.received - frame.timestamp, "frames": len(capture.frames),
-               "tcav": {"tag": str(capture.tags[-1]), "amplitude": None if np.isnan(amplitude) else amplitude,
-                        "phase": None if np.isnan(phase) else phase},
-               "background": background.path, "camera": camera, "processing_s": processing_s,
-               "intensity": float(processed.sum()), "band_stats": stats}
-    title = (f"DTOTR2, pulse ID {frame.pulse_id}, {summary['age_s']:.2f} s old; TCAV {capture.tags[-1]} "
-             f"(A {amplitude:.2f} MV, P {phase:.2f} deg); own valley, no row correction\n"
-             + ("no valley: no cut" if stats is None else
-                f"x_d - x_w {1e3 * (stats['x_d'] - stats['x_w']):.3f} mm, drive fraction {stats['frac_d']:.3f}, "
-                f"edge fraction {stats['edge_frac']:.4f}"))
-    return summary, crop, viz.peek(crop, processed, valley, stats, x, title)
+               "tcav_amplitude": tcav, "background": background.path, "camera": capture.camera,
+               "processing_s": processing_s, "centre": [c.x, c.y], "edges": list(c.edges), "rejected": s["rejected"],
+               "widths": s["widths"]}
+    w = s["widths"]
+    title = (f"XTCAV screen, pulse ID {frame.pulse_id}, {summary['age_s']:.2f} s old; "
+             + ("kept" if s["rejected"] is None else f"rejected ({s['rejected']})") + "\n"
+             + ("no crop" if w is None else
+                f"time FWHM {w['time_fwhm_px']:.1f} px, rms {w['time_rms_px']:.1f}; energy FWHM "
+                f"{w['energy_fwhm_px']:.1f} px, rms {w['energy_rms_px']:.1f}; peak {w['peak']:.0f}"))
+    return summary, c, viz.peek(frame.data, c, w, title)
 
 
 def watch(background: Background, seconds: float = 30, every_s: float = 1.0) -> list:
-    """Peek() about every `every_s` for `seconds`, each figure replacing the last in the notebook. Each look
-    captures 0.5 s, subscribing to the camera and the monitored PVs, so it takes longer than that. Holds the kernel
+    """Peek() about every `every_s` for `seconds`, each figure replacing the last in the notebook. Holds the kernel
     while it runs: only between steps.
 
-    Saves no frames: each look's pulse ID, TCAV tag, x_d - x_w (m) and drive fraction (None without a cut), to
-    data/<date>_S3/watch_<HHMMSS>.json. Returns the same list.
+    Saves no frames: each look's pulse ID, rejection and widths, to data/<date>_S3/watch_<HHMMSS>.json. Returns the same
+    list.
     """
     import matplotlib.pyplot as plt
     from IPython.display import clear_output, display
@@ -332,153 +324,107 @@ def watch(background: Background, seconds: float = 30, every_s: float = 1.0) -> 
     end = time.time() + seconds
     while time.time() < end:
         start = time.time()
-        capture = acquire.capture(0.5)
+        capture = acquire.capture(1)
         if capture.frames:
             summary, _, fig = newest(capture, background)
             clear_output(wait=True)
             display(fig)
             plt.close(fig)
-            stats = summary["band_stats"]
-            looks.append({"pulse_id": summary["pulse_id"], "tag": summary["tcav"]["tag"],
-                          "x_d - x_w": None if stats is None else stats["x_d"] - stats["x_w"],
-                          "frac_d": None if stats is None else stats["frac_d"]})
+            looks.append({"pulse_id": summary["pulse_id"], "rejected": summary["rejected"],
+                          "widths": summary["widths"]})
         time.sleep(max(0.0, every_s - (time.time() - start)))
     save_record("S3", "watch", {"seconds": seconds, "every_s": every_s, "background": background.path,
                                 "looks": looks})
     return looks
 
 
-def peek_strip(background: Background, seconds: float = 4, streak_um_per_deg: float | None = None) -> dict:
-    """Every frame of a `seconds` capture through the processing, each with its own valley as in peek(): the
-    frames as small images with their tags (viz.strip), and each + and - frame's x_d - x_w against time. Given
-    `streak_um_per_deg`, also one spacing from the newest + frame with a cut and the newest - frame, read at the +
-    frame's cut (screen.reading): one pair without row correction, so not the controller's reading, which takes the
-    medians of a step's frames (step()).
+def peek_strip(background: Background, shots: int = 16, every_s: float = 0.2) -> dict:
+    """`shots` frames read `every_s` apart through the processing: the crops as small images with their widths and
+    rejections (viz.strip), and each kept frame's widths against time; with the reading the kept ones give together
+    (screen.reading).
 
-    Saves the summary (each frame's pulse ID, tag, cut and band statistics) to data/<date>_S3/peek_strip_<HHMMSS>.json
-    and, next to it, every frame's hand crop, pulse ID and tag (.npz) and the figure (.png).
+    Saves the summary (each frame's pulse ID, rejection and widths) to data/<date>_S3/peek_strip_<HHMMSS>.json and,
+    next to it, every frame's crop and pulse ID (.npz) and the figure (.png).
     """
     import numpy as np
     from . import acquire, screen, viz
 
-    capture = acquire.capture(seconds)
+    capture = acquire.capture(shots, every_s=every_s)
     if not capture.frames:
-        raise NoFrames(f"no frame in {seconds} s: is the camera publishing?")
-    x = screen.x_positions(capture.camera["RESOLUTION"])
-    crops = np.stack([screen.trained_frame(f.data, capture.camera) for f in capture.frames])
-    processed = [screen.process(crop, background.image) for crop in crops]
-    cuts = [screen.regions(image).cut for image in processed]
-    stats = [None if cut is None else screen.band_stats(image, x, cut) for image, cut in zip(processed, cuts)]
-    pair = None
-    plus = [i for i, t in enumerate(capture.tags) if t == "+" and stats[i] is not None]
-    minus = [i for i, t in enumerate(capture.tags) if t == "-"]
-    if streak_um_per_deg is not None and plus and minus:
-        p, m = plus[-1], minus[-1]
-        at_cut = screen.band_stats(processed[m], x, cuts[p])
-        if at_cut is not None:
-            r = screen.reading([stats[p]], [at_cut], streak_um_per_deg)
-            pair = {"plus_pulse_id": capture.frames[p].pulse_id, "minus_pulse_id": capture.frames[m].pulse_id,
-                    "spacing_um": 1e6 * r["spacing"]}
+        raise NoFrames("no frame: is the camera publishing?")
+    per = [screen.shot(f.data, background.image) for f in capture.frames]
+    kept = [s["widths"] for s in per if s["rejected"] is None]
     pulse_ids = [f.pulse_id for f in capture.frames]
-    summary = {"seconds": seconds, "frames": len(capture.frames), "tags": dict(Counter(capture.tags)),
-               "background": background.path, "camera": capture.camera, "streak_um_per_deg": streak_um_per_deg,
-               "one_pair": pair, "per_frame": {"pulse_id": pulse_ids, "tag": [str(t) for t in capture.tags],
-                                               "cut": cuts, "band_stats": stats}}
+    summary = {"shots": shots, "frames": len(capture.frames), "background": background.path,
+               "camera": capture.camera, "rejected": dict(Counter(str(s["rejected"]) for s in per)),
+               "reading": screen.reading(kept) if kept else None,
+               "per_frame": {"pulse_id": pulse_ids, "rejected": [s["rejected"] for s in per],
+                             "widths": [s["widths"] for s in per]}}
     path = save_record("S3", "peek_strip", summary)
-    np.savez_compressed(path.with_suffix(".npz"), crops=crops, pulse_id=pulse_ids, tag=capture.tags.astype(str))
-    t = [(pulse_id - pulse_ids[0]) % PULSE_ID_PERIOD / PULSES_PER_SECOND for pulse_id in pulse_ids]
-    title = (f"{len(capture.frames)} frames, own valleys, no row correction; "
-             + ("no spacing" if pair is None else
-                f"one pair's spacing {pair['spacing_um']:.1f} um (not the controller reading)"))
-    viz.strip(processed, capture.tags, stats, t, x, title).savefig(path.with_suffix(".png"))
+    images = [np.zeros((screen.CROP, screen.CROP)) if s["crop"].image is None else s["crop"].image for s in per]
+    np.savez_compressed(path.with_suffix(".npz"), crops=np.stack(images), pulse_id=pulse_ids)
+    t = [f.timestamp - capture.frames[0].timestamp for f in capture.frames]
+    title = f"{len(per)} frames, {len(kept)} kept"
+    viz.strip(images, per, t, title).savefig(path.with_suffix(".png"))
     return summary
 
 
-def processing_test(backgrounds: list[Background], seconds: float = 10) -> dict:
-    """Every frame captured for `seconds` through the processing, once with each background. For each: the
-    fraction of frames whose own valley gives a cut, the processing time per frame (hand crop to band
-    statistics), and the medians of the summed intensity and of the band statistics.
+def processing_test(backgrounds: list[Background], shots: int = 20, every_s: float = 0.2) -> dict:
+    """`shots` frames through the processing, once with each background. For each: the fraction of frames kept, the
+    rejections, the processing time per frame (crop to widths), and the medians of the kept frames' sum, peak and
+    widths.
 
-    Saves the summary to data/<date>_S3/processing_test_<HHMMSS>.json and, next to it, every frame's pulse ID
-    and hand crop (.npz): with the backgrounds' .npz, each frame's processing can be redone offline.
+    Saves the summary to data/<date>_S3/processing_test_<HHMMSS>.json and, next to it, every frame's pulse ID and raw
+    data (.npz): with the backgrounds' .npz, each frame's processing can be redone offline.
     """
     import numpy as np
     from . import machine, screen
 
     camera = machine.camera_settings()
-    frames = machine.frames(seconds)
+    frames = machine.frames(shots, every_s)
     if not frames:
-        raise NoFrames(f"no frame in {seconds} s: is the camera publishing?")
-    x = screen.x_positions(camera["RESOLUTION"])
+        raise NoFrames("no frame: is the camera publishing?")
     summary = {"camera": camera, "frames": len(frames), "backgrounds": []}
     for background in backgrounds:
-        stats, intensity, seconds_per_frame = [], [], []
+        per, seconds_per_frame = [], []
         for f in frames:
             start = time.perf_counter()
-            processed = screen.process(screen.trained_frame(f.data, camera), background.image)
-            cut = screen.regions(processed).cut
-            stats.append(None if cut is None else screen.band_stats(processed, x, cut))
+            per.append(screen.shot(f.data, background.image))
             seconds_per_frame.append(time.perf_counter() - start)
-            intensity.append(float(processed.sum()))
-        found = [{**s, "x_d - x_w": s["x_d"] - s["x_w"]} for s in stats if s is not None]
-        keys = ("x_d", "x_w", "x_d - x_w", "frac_d", "edge_frac")
+        kept = [s["widths"] for s in per if s["rejected"] is None]
+        keys = ("sum", "peak", *screen.WIDTHS)
         summary["backgrounds"].append({
-            "background": background.path, "cut_found": len(found) / len(frames),
+            "background": background.path, "kept": len(kept) / len(frames),
+            "rejected": dict(Counter(str(s["rejected"]) for s in per)),
             "processing_s": {"median": float(np.median(seconds_per_frame)), "max": max(seconds_per_frame)},
-            "intensity_median": float(np.median(intensity)),
-            "median": {k: float(np.median([s[k] for s in found])) for k in keys} if found else {}})
+            "median": {k: float(np.median([w[k] for w in kept])) for k in keys} if kept else {}})
     path = save_record("S3", "processing_test", summary)
     np.savez_compressed(path.with_suffix(".npz"), pulse_id=[f.pulse_id for f in frames],
-                        crops=np.stack([screen.trained_frame(f.data, camera) for f in frames]))
+                        frames=np.stack([f.data for f in frames]))
     return summary
 
 
 def tcav_test(seconds: float = 10) -> dict:
-    """Capture for `seconds` with the TCAV amplitude and phase readbacks (acquire.capture) and summarise how they
-    arrive, in whatever state the TCAV is: each PV's number of updates and the pulse-ID steps between them; the
-    fraction of frames with both readbacks of their pulse; the tags and the frames dropped; each readback's minimum,
-    median and maximum per tag.
+    """Every update of the XTCAV readbacks (pvs.TCAV) during `seconds`, without the camera (monitor_test): which of
+    its names answer, how often, and what they read (on: an amplitude of 45-60 in the archive). Saves to
+    data/<date>_S4/tcav_test_<HHMMSS>."""
+    from . import pvs
 
-    Saves the summary to data/<date>_S4/tcav_test_<HHMMSS>.json and, next to it (.npz), every frame's pulse ID,
-    timestamp, readbacks, tag and drop, and every update.
-    """
-    import numpy as np
-    from . import acquire, pvs
-
-    capture = acquire.capture(seconds)
-    if not capture.frames:
-        raise NoFrames(f"no frame in {seconds} s: is the camera publishing?")
-    summary = {"seconds": seconds, "frames": len(capture.frames), "updates": {}}
-    for name in (pvs.TCAV_AMPLITUDE, pvs.TCAV_PHASE):
-        pulse_ids = [u.pulse_id for u in capture.updates if u.name == name]
-        summary["updates"][name] = {"count": len(pulse_ids), "pulse_id_steps": pulse_id_steps(pulse_ids)}
-    matched = ~(np.isnan(capture.amplitude) | np.isnan(capture.phase))
-    summary.update({"matched_fraction": float(matched.mean()), "tags": dict(Counter(capture.tags)),
-                    "dropped": int(capture.drop.sum()), "range": {}})
-    for t in summary["tags"]:
-        if t != "unmatched":
-            summary["range"][t] = {k: [float(f(v[capture.tags == t])) for f in (np.min, np.median, np.max)]
-                                   for k, v in (("amplitude", capture.amplitude), ("phase", capture.phase))}
-    path = save_record("S4", "tcav_test", summary)
-    np.savez_compressed(path.with_suffix(".npz"), **frame_arrays(capture))
-    return summary
+    return monitor_test("S4", "tcav_test", list(pvs.TCAV), seconds, required=[])
 
 
 def frame_arrays(capture) -> dict:
     """A capture's per-frame and per-update arrays, for an .npz."""
-    import numpy as np
-
     return {"pulse_id": [f.pulse_id for f in capture.frames], "timestamp": [f.timestamp for f in capture.frames],
-            "amplitude": capture.amplitude, "phase": capture.phase, "tag": capture.tags.astype(str),
-            "drop": capture.drop, "update_name": [u.name for u in capture.updates],
+            "update_name": [u.name for u in capture.updates],
             "update_pulse_id": [u.pulse_id for u in capture.updates],
             "update_timestamp": [u.timestamp for u in capture.updates],
             "update_value": [u.value for u in capture.updates]}
 
 
 class Reading(NamedTuple):
-    """A step()'s reading: its record (saved as JSON at `path`), each polarity's median frame and the capture's
-    updates (machine.Update), for show()."""
+    """A step()'s reading: its record (saved as JSON at `path`), the median of its kept crops ("kept", under medians)
+    and the capture's updates (machine.Update), for show()."""
     record: dict
     path: str
     medians: dict
@@ -491,115 +437,92 @@ class Reading(NamedTuple):
         viz.step(self.record, self.medians, self.updates).savefig(Path(self.path).with_suffix(".png"))
 
 
-def step(background: Background, streak_um_per_deg: float, seconds: float = 15, drop_s: float = 1.0,
-         cut_polarity: str = "+") -> Reading:
-    """One measurement step. Captures for `seconds` with the TCAV readbacks (acquire.capture: each frame tagged,
-    and the + and - frames less than `drop_s` after their polarity window began dropped), then reads the frames as
-    the deployed analysis does (screen.read_step) with `background`, the TCAV calibration `streak_um_per_deg` and the
-    energy cut from the `cut_polarity` frames (the session's, from its TCAV sign pairing). The calibration is in
-    um on the screen per degree at the live pixel size (RESOLUTION): one measured at another pixel size must be
-    rescaled first.
+TCAV_ON = 20.0          # an XTCAV amplitude readback whose median over a step is above this says it was on (45-60 on)
 
-    Without both polarities, an off frame or a cut the reading is invalid (its checks say which), but everything the
-    frames allow is still computed and recorded. Saves data/<date>_S5/step_<HHMMSS>.json (the reading and its checks,
-    counts, the reference fit and its off frames' beam width, the summary of each L1 and L2 PV, each bunch-length
-    and drift PV and each beam PV over the capture (acquire.summarise), each magnet and slow PV (pvs.SLOW) read just
-    before it (None if it didn't answer), timing, peak memory, and each frame's pulse ID, timestamp, readbacks, tag,
-    drop, intensity, beam x RMS and band statistics) and .npz (every frame's hand crop with the same, every update, the
-    reference and the two median frames).
+
+def step(background: Background, shots: int = SHOTS, every_s: float | None = None) -> Reading:
+    """One measurement step. Waits until SETTLE_S after this process's last write (actuate), then reads frames every
+    `every_s` until `shots` of them pass the shot cuts (acquire.capture, screen.accept), and reads them as the training
+    data were read (screen.read_step) with `background`.
+
+    The reading is valid if all its checks pass: read_step's, and "XTCAV on": each XTCAV amplitude readback that
+    answered has a median above TCAV_ON (none answering passes: which name answers is check_pvs()'s question).
+    Everything the frames allow is computed and recorded either way. Saves data/<date>_S5/step_<HHMMSS>.json (the
+    reading and its checks, counts, the summary of each RF, XTCAV, bunch-length and beam PV over the capture
+    (acquire.summarise), each slow PV (pvs.SLOW) read just before it (None if it didn't answer), timing, peak memory,
+    and each frame's pulse ID, timestamp, rejection, crop centre and widths) and .npz (every frame read, raw, so the
+    processing can be redone offline with the background; every update; the median of the kept crops).
     """
     import resource
     import numpy as np
-    from . import acquire, machine, pvs, screen
+    from . import acquire, actuate, machine, pvs, screen
 
+    every_s = acquire.EVERY_S if every_s is None else every_s
+    settle = max(0.0, SETTLE_S - (time.time() - actuate.written_at)) if actuate.written_at else 0.0
+    time.sleep(settle)
     start = time.perf_counter()
-    before = machine.describe([*pvs.MAGNETS, *pvs.SLOW])        # one read each, outside the capture (SLC among them)
+    before = machine.describe(list(pvs.SLOW))              # one read each, outside the capture
     read_before = time.perf_counter()
-    capture = acquire.capture(seconds, drop_s)
+    capture = acquire.capture(shots, lambda data: screen.accept(data, background.image), every_s)
     if not capture.frames:
-        raise NoFrames(f"no frame in {seconds} s: is the camera publishing?")
+        raise NoFrames("no frame: is the camera publishing?")
     captured = time.perf_counter()
-    crops = np.stack([screen.trained_frame(f.data, capture.camera) for f in capture.frames])
-    x = screen.x_positions(capture.camera["RESOLUTION"])
-    read = screen.read_step(crops, capture.tags, capture.drop, background.image, x, streak_um_per_deg, cut_polarity)
+    read = screen.read_step([f.data for f in capture.frames], background.image, shots)
     done = time.perf_counter()
 
-    reference = None
-    if read.reference is not None:
-        fitted = np.isfinite(read.reference.centroids)
-        shifts = read.reference.shifts[fitted]
-        widths = [1e3 * w for w, t in zip(read.x_rms, capture.tags) if t == "off" and w is not None]
-        reference = {"off_frames": int(np.sum(capture.tags == "off")),
-                     "unstreaked_off_frames": sum(w < 1e3 * screen.UNSTREAKED_X_RMS for w in widths),
-                     "rows_fitted": int(fitted.sum()),
-                     "shift_columns": {"min": float(shifts.min()), "max": float(shifts.max())},
-                     "off_x_rms_mm": {"median": float(np.median(widths)), "max": max(widths)}}
-    polarity = {}
-    for sign in ("+", "-"):
-        kept = [i for i, (t, d) in enumerate(zip(capture.tags, capture.drop)) if t == sign and not d]
-        stats = [read.stats[i] for i in kept if read.stats[i] is not None]
-        polarity[sign] = {"frames": len(kept), "kept": len(stats),
-                          "dropped": int(np.sum((capture.tags == sign) & capture.drop))}
-        if kept:
-            polarity[sign]["intensity"] = float(np.median([read.intensity[i] for i in kept]))
-        if stats:
-            polarity[sign].update({k: float(np.median([s[k] for s in stats])) for k in ("x_d", "x_w")})
-            polarity[sign]["x_d - x_w"] = float(np.median([s["x_d"] - s["x_w"] for s in stats]))
-            polarity[sign]["witness_low"] = bool(np.mean([s["witness_low"] for s in stats]) > 0.5)
-    r = read.reading
+    tcav = {name: acquire.summarise(capture.updates, name) for name in pvs.TCAV}
+    answered = [tcav[name]["median"] for name in pvs.TCAV_AMPLITUDES if tcav[name].get("median") is not None]
+    checks = {**read.checks, "XTCAV on": all(a > TCAV_ON for a in answered)}
+    per = read.shots
     record = {
-        "background": background.path, "streak_um_per_deg": streak_um_per_deg, "cut_polarity": cut_polarity,
-        "seconds": seconds, "drop_s": drop_s,
-        "camera": capture.camera, "frames": len(capture.frames),
+        "background": background.path, "shots": shots, "every_s": every_s, "settle_s": settle,
+        "camera": capture.camera, "frames": len(capture.frames), "kept": len(read.kept),
+        "rejected": dict(Counter(s["rejected"] for s in per if s["rejected"])),
         "updates": dict(Counter(u.name for u in capture.updates)), "missing_pvs": list(capture.missing),
-        "tags": dict(Counter(capture.tags)), "reference": reference, "cut_row": read.cut, "polarity": polarity,
-        "reading": None if r is None else {
-            "spacing_um": 1e6 * r["spacing"], "drive_sigma_z_um": 1e6 * r["drive_sigma_z"],
-            "drive_charge_fraction": r["drive_charge_fraction"], "edge_frac": r["edge_frac"],
-            "cut_sens_um": 1e6 * r["cut_sens"], "polarity_disagreement": r["polarity_disagreement"]},
-        "checks": read.checks, "valid": all(read.checks.values()),
-        "phases": {name: acquire.summarise(capture.updates, name) for name in [*pvs.L1, *pvs.L2]},
-        "drift": {name: acquire.summarise(capture.updates, name) for name in [*pvs.BLEN, *pvs.DRIFT]},
+        "reading": read.reading, "checks": checks, "valid": all(checks.values()),
+        "rf": {name: acquire.summarise(capture.updates, name) for name in pvs.RF},
+        "tcav": tcav,
+        "drift": {name: acquire.summarise(capture.updates, name) for name in pvs.BLEN},
         "beam": {name: acquire.summarise(capture.updates, name) for name in pvs.BEAM},
-        "magnets": {name: None if before[name] is None else before[name]["value"] for name in pvs.MAGNETS},
         "slow": {name: None if before[name] is None else before[name]["value"] for name in pvs.SLOW},
         "timing_s": {"capture": captured - start, "read_before": read_before - start, "reading": done - captured},
         "peak_memory_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
         "per_frame": {"pulse_id": [f.pulse_id for f in capture.frames],
                       "timestamp": [f.timestamp for f in capture.frames],
-                      "amplitude": [None if np.isnan(a) else float(a) for a in capture.amplitude],
-                      "phase": [None if np.isnan(p) else float(p) for p in capture.phase],
-                      "tag": [str(t) for t in capture.tags], "drop": capture.drop.tolist(),
-                      "intensity": read.intensity, "x_rms": read.x_rms, "band_stats": read.stats}}
+                      "received": [f.received for f in capture.frames],
+                      "rejected": [s["rejected"] for s in per],
+                      "centre": [[s["crop"].x, s["crop"].y] for s in per],
+                      "edges": [list(s["crop"].edges) for s in per],
+                      "widths": [s["widths"] for s in per]}}
     path = save_record("S5", "step", record)
-    arrays = {"crops": crops, **frame_arrays(capture), **{f"median_{s}": m for s, m in read.medians.items()}}
-    if read.reference is not None:
-        arrays.update(reference_image=read.reference.image, reference_centroids=read.reference.centroids,
-                      reference_shifts=read.reference.shifts)
+    arrays = {"frames": np.stack([f.data for f in capture.frames]), **frame_arrays(capture)}
+    if read.median is not None:
+        arrays["median_kept"] = read.median
     np.savez_compressed(path.with_suffix(".npz"), **arrays)
-    return Reading(record, str(path), read.medians, capture.updates)
+    return Reading(record, str(path), {} if read.median is None else {"kept": read.median}, capture.updates)
 
 
 def phases_test(seconds: float = 60) -> dict:
-    """Every update of the L1 and L2 PVs (pvs.L1, pvs.L2) during `seconds`, without the camera (monitor_test).
-    Saves to data/<date>_S6/phases_test_<HHMMSS>."""
+    """Every update of the RF PVs (pvs.RF) during `seconds`, without the camera (monitor_test). Saves to
+    data/<date>_S6/phases_test_<HHMMSS>."""
     from . import pvs
 
-    return monitor_test("S6", "phases_test", [*pvs.L1, *pvs.L2], seconds)
+    return monitor_test("S6", "phases_test", list(pvs.RF), seconds)
 
 
 def drift_test(seconds: float = 60) -> dict:
-    """Every update of the bunch-length and drift PVs (pvs.BLEN, pvs.DRIFT) during `seconds`, without the camera
+    """Every update of the bunch-length and beam PVs (pvs.BLEN, pvs.BEAM) during `seconds`, without the camera
     (monitor_test). Saves to data/<date>_S8/drift_test_<HHMMSS>."""
     from . import pvs
 
-    return monitor_test("S8", "drift_test", [*pvs.BLEN, *pvs.DRIFT], seconds)
+    return monitor_test("S8", "drift_test", [*pvs.BLEN, *pvs.BEAM], seconds, required=[])
 
 
-def monitor_test(stage: str, name: str, names: list[str], seconds: float) -> dict:
+def monitor_test(stage: str, name: str, names: list[str], seconds: float, required: list[str] | None = None) -> dict:
     """Every update of the PVs `names` during `seconds`, without the camera. For each PV, what step() records
     (acquire.summarise) with the standard deviation, minimum and maximum of the finite values, the pulse-ID steps
-    between updates and the age of the first update (for a setpoint, the time since it was last written).
+    between updates and the age of the first update (for a setpoint, the time since it was last written). `required`:
+    the PVs that must connect (default all; machine.updates), the others listed as missing.
 
     Saves the summary to data/<date>_<stage>/<name>_<HHMMSS>.json and, next to it, every update (.npz) and each PV
     against time (viz.phases, .png).
@@ -608,10 +531,10 @@ def monitor_test(stage: str, name: str, names: list[str], seconds: float) -> dic
     from . import acquire, machine, viz
 
     start = time.time()
-    with machine.updates(names) as updates:
+    with machine.updates(names, required) as updates:
         time.sleep(seconds)
-    updates = list(updates)
-    summary = {"seconds": seconds, "pvs": {}}
+    missing, updates = updates.missing, list(updates)
+    summary = {"seconds": seconds, "missing": missing, "pvs": {}}
     for pv in names:
         summary["pvs"][pv] = acquire.summarise(updates, pv)
         mine = [u for u in updates if u.name == pv]
@@ -629,29 +552,10 @@ def monitor_test(stage: str, name: str, names: list[str], seconds: float) -> dic
     return summary
 
 
-def optics_test() -> dict:
-    """One read of each magnet supply (pvs.MAGNETS) against its value in the DAQ runs (pvs.MAGNETS_IN_DAQ): the
-    live value, the DAQ's, and the difference, in the supply's units and in percent of the DAQ's (large for the
-    correctors, which sit near 0); None for a supply that doesn't answer.
-
-    Saves the summary to data/<date>_S8/optics_test_<HHMMSS>.json.
-    """
-    from . import machine, pvs
-
-    summary = {}
-    for name, m in machine.describe(list(pvs.MAGNETS)).items():
-        daq = pvs.MAGNETS_IN_DAQ[name]
-        summary[name] = None if m is None else {"value": m["value"], "daq": daq, "units": m["units"],
-                                                "difference": m["value"] - daq,
-                                                "difference_pct": 100 * (m["value"] - daq) / abs(daq)}
-    save_record("S8", "optics_test", summary)
-    return summary
-
-
 def check_pvs() -> dict:
     """One read of every PV in pvs.READ (machine.describe), for the start of a session: how many answer, which
     don't, and each one's value (an array's first element), element count, units, host, alarm severity and age (seconds
-    since its timestamp: for a setpoint, since it was last written; for the gateway's PVs, since the gateway's update).
+    since its timestamp: for a setpoint, since it was last written).
 
     Saves the summary to data/<date>_S9/check_pvs_<HHMMSS>.json.
     """
@@ -669,7 +573,7 @@ def check_pvs() -> dict:
 def status() -> dict:
     """Today's session from its records on disk (data/<date>_*/), so it survives a kernel restart: how many
     records and when the first and latest were saved, how many steps were taken and how many were valid, and the
-    latest step's path, reading, streak calibration and background."""
+    latest step's path, reading and background."""
     today = f"{datetime.date.today():%Y-%m-%d}"
     records = sorted(DATA.glob(f"{today}_*/*.json"), key=lambda p: p.stat().st_mtime)
     step_paths = sorted(DATA.glob(f"{today}_S5/step_*.json"))
@@ -681,40 +585,40 @@ def status() -> dict:
     if steps:
         last = steps[-1]
         summary["last_step"] = {"path": str(step_paths[-1]), "valid": last["valid"], "reading": last["reading"],
-                                "streak_um_per_deg": last["streak_um_per_deg"], "background": last["background"]}
+                                "shots": last["shots"], "background": last["background"]}
     return summary
 
 
 def hold_test(seconds: float = 600) -> dict:
-    """Every update of the L1, L2 and bunch-length PVs during `seconds` with nothing written (monitor_test): with
-    PREQ's feedback off, the L1 readbacks' scatter and the BC11 bunch-length drift. Saves to
+    """Every update of the RF and bunch-length PVs during `seconds` with nothing written (monitor_test): with the
+    bunch-length feedbacks off, the RF readbacks' scatter and the bunch-length drift. Saves to
     data/<date>_V2/hold_test_<HHMMSS>."""
     from . import pvs
 
-    return monitor_test("V2", "hold_test", [*pvs.L1, *pvs.L2, *pvs.BLEN], seconds)
+    return monitor_test("V2", "hold_test", [*pvs.RF, *pvs.BLEN], seconds, required=list(pvs.RF))
 
 
 def staircase(kind: str, step: float, n: int, hold_s: float = 10) -> dict:
-    """The write session's staircase: `n` moves of `step` deg on L1 or L2 (actuate.move_l1, move_l2), then one more,
-    which the budget must refuse, then `n` of -`step` back; `hold_s` of nothing before each move and after the last.
-    Every update of the L1, L2 and bunch-length PVs is recorded throughout. For each move: its ledger entry, and the
-    median of each of those PVs over the hold before it and the hold after it (each move's effect on the L1 readbacks,
-    the BC11 bunch length and the subbooster setpoints). Needs an armed session.
+    """The write session's staircase: `n` moves of `step` on one knob (actuate.move), then one more, which the budget
+    must refuse, then `n` of -`step` back; `hold_s` of nothing before each move and after the last. Every update of the
+    RF and bunch-length PVs is recorded throughout. For each move: its ledger entry, and the median of each of those
+    PVs over the hold before it and the hold after it (each move's effect on the readbacks and the bunch length). Needs
+    an armed session.
 
     Saves the summary to data/<date>_V2/staircase_<kind>_<HHMMSS>.json and every update (.npz).
     """
     import numpy as np
     from . import actuate, machine, pvs
 
-    names = [*pvs.L1, *pvs.L2, *pvs.BLEN]
+    names = [*pvs.RF, *pvs.BLEN]
     moves, refused = [], None
 
     def move(delta):                    # the ledger entry, with when the move began and ended (this host's clock)
         start = time.time()
-        entry = {"L1": actuate.move_l1, "L2": actuate.move_l2}[kind](delta)
+        entry = actuate.move(kind, delta)
         moves.append({**entry, "began": start, "ended": time.time()})
 
-    with machine.updates(names) as updates:
+    with machine.updates(names, required=list(pvs.RF)) as updates:
         for delta in [step] * n + [None] + [-step] * n:
             time.sleep(hold_s)
             if delta is None:                                   # one more step up: the budget must refuse it
@@ -751,10 +655,10 @@ _pv_log: dict | None = None     # the running PV log: its thread and stop event
 
 
 def start_pv_log(names: list[str] | None = None, file_s: float = 3600) -> None:
-    """Optional (off unless started; Ryan 11-26): a background thread records every update of `names` (default
-    the L1 and L2 phase, bunch-length, beam and TCAV PVs, about 440 a second at 10 Hz) over the whole session,
-    between steps and during holds too, one file per `file_s` (data/<date>_V2/pvlog_<HHMMSS>.npz: each update's PV,
-    pulse ID, timestamp and value). Runs beside step()'s own monitors. stop_pv_log() saves the last file and ends it."""
+    """Optional (off unless started): a background thread records every update of `names` (default the RF,
+    bunch-length, beam and XTCAV PVs) over the whole session, between steps and during holds too, one file per `file_s`
+    (data/<date>_V2/pvlog_<HHMMSS>.npz: each update's PV, pulse ID, timestamp and value). Runs beside step()'s own
+    monitors. stop_pv_log() saves the last file and ends it."""
     import threading
 
     import epics
@@ -763,7 +667,7 @@ def start_pv_log(names: list[str] | None = None, file_s: float = 3600) -> None:
     global _pv_log
     if _pv_log is not None:
         raise RuntimeError("the PV log is already running")
-    names = names or [*pvs.L1, *pvs.L2, *pvs.BLEN, *pvs.BEAM, pvs.TCAV_AMPLITUDE, pvs.TCAV_PHASE]
+    names = names or [*pvs.RF, *pvs.BLEN, *pvs.BEAM, *pvs.TCAV]
     stop = threading.Event()
     epics.ca.use_initial_context()          # made here, in the main thread; CAThread attaches the log's thread to it
     thread = epics.ca.CAThread(target=_pv_log_loop, args=(names, file_s, stop), daemon=True)
@@ -787,7 +691,7 @@ def _pv_log_loop(names: list[str], file_s: float, stop) -> None:
     while not stop.is_set():
         began = datetime.datetime.now()
         try:
-            with machine.updates(names) as got:
+            with machine.updates(names, required=[]) as got:
                 stop.wait(file_s)
         except Exception as e:                  # a PV that doesn't answer: say so and try again, the log keeps going
             print(f"PV log: {e!r}; trying again in 10 s")
@@ -797,4 +701,3 @@ def _pv_log_loop(names: list[str], file_s: float, stop) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(path, name=[u.name for u in got], pulse_id=[u.pulse_id for u in got],
                             timestamp=[u.timestamp for u in got], value=[u.value for u in got])
-

@@ -1,13 +1,12 @@
 """Plots. They draw only values computed by screen.py.
 
-- geometry(): a full frame as the ops display orients it, with the hand crop outlined
-- background(): a background and its brightest frame; peek(): one frame through the processing, with its energy cut
-  and band statistics
-- step(): one step's median frames, each frame's drive-witness offset, and the TCAV readbacks and tags; the L1 phase
-  readbacks and setpoints and the L2 subbooster phase setpoints during the step, and the other L1 and L2 PVs as text;
-  the BC11 and BC14 bunch-length signals, and the other bunch-length and drift PVs as text
+- geometry(): a full frame with the crop outlined, and the crop
+- background(): a background and its brightest frame; peek(): one frame through the processing, with its crop,
+  projections and widths
+- step(): one step's median kept crop with its projections, each frame's widths, and the RF readbacks and setpoints
+  and the BC1 and BC2 bunch-length signals during the step
 - phases(): each PV of phases_test() or drift_test() against time
-- strip(): the frames of peek_strip() as small processed images with their tags, and each + and - frame's x_d - x_w
+- strip(): the frames of peek_strip() as small crops with their rejections, and each kept frame's widths
 """
 from __future__ import annotations
 
@@ -15,57 +14,68 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from . import pvs, screen
-from .session import PULSE_ID_PERIOD, PULSES_PER_SECOND
 
-DRIVE, WITNESS, CUT = "#eb6834", "#2a9df4", "#1fc7b6"
-# TCAV tags (acquire.tag): colour and marker; frames tagged "unmatched" have no readback to plot
-TAGS = {"+": ("#2a78d6", "^"), "-": ("#e87ba4", "v"), "neither": ("#eda100", "o"), "off": ("#555555", "s")}
-# klystrons 11 and 21: colour, the readback's marker (hollow and of different sizes, as they overlap) and its size, and
-# the setpoint's line style
-L1_STYLES = (("#1b9e77", "o", 7, "--"), ("#7570b3", "s", 4, ":"))
-BLEN_STYLES = (("#1f78b4", "o", 7), ("#b15928", "s", 4))     # the BC11 and BC14 bunch length monitors
-# the LI12, LI13 and LI14 subboosters: colour and marker, hollow and of different sizes, as they move together
-L2_STYLES = (("#d95f02", "o", 9), ("#e7298a", "s", 6), ("#66a61e", "^", 4))
+TIME, ENERGY = "#2a9df4", "#eb6834"
+WIDTH_STYLES = {"time_fwhm_px": (TIME, "o", "-"), "time_rms_px": (TIME, "s", "--"),
+                "energy_fwhm_px": (ENERGY, "o", "-"), "energy_rms_px": (ENERGY, "s", "--")}
 
 
-def geometry(data: np.ndarray, camera: dict, title: str = ""):
-    """Left: the whole frame, oriented like the ops display, with the hand crop outlined. Right: the hand
-    crop as the analysis gets it (screen.trained_frame). Grey scale from the 1st to the 99.9th percentile, so
-    a few hot pixels don't set it."""
-    orientation = camera["X_ORIENT"], camera["Y_ORIENT"], camera["IS_ROTATED"]
-    raw_shape = camera["SizeY_RBV"], camera["SizeX_RBV"]
-    full = screen.orient(data.reshape(raw_shape), *orientation)
-    # the hand crop's pixels: crop the pixel numbers 1, 2, ...; the crop's padding is 0
-    taken = screen.trained_frame(np.arange(1, data.size + 1), camera)
-    inside = np.zeros(raw_shape, bool)
-    inside.flat[taken[taken > 0] - 1] = True
-    inside = screen.orient(inside, *orientation)
-    trained = screen.trained_frame(data, camera)
+def outline(ax, crop: screen.Crop) -> None:
+    """The crop's square on a full frame."""
+    if crop.x is None:
+        return
+    h = screen.CROP // 2
+    ax.add_patch(plt.Rectangle((crop.x - h - 0.5, crop.y - h - 0.5), screen.CROP, screen.CROP, fill=False,
+                               color="#eb6834", lw=1.5))
+
+
+def projections(ax, image: np.ndarray, widths: dict | None) -> None:
+    """The crop's time projection (along the bottom) and energy projection (along the left), scaled to a third of the
+    crop, as Zihan's notebook draws them, with the FWHMs in the legend."""
+    h, w = image.shape
+    px, py = image.sum(axis=0), image.sum(axis=1)
+    label = {} if widths is None else {"t": f" FWHM {widths['time_fwhm_px']:.1f} px",
+                                       "E": f" FWHM {widths['energy_fwhm_px']:.1f} px"}
+    if px.max() > 0:
+        ax.plot(np.arange(w), h - px / px.max() * h / 3, color=TIME, lw=1.5, label="time" + label.get("t", ""))
+    if py.max() > 0:
+        ax.plot(py / py.max() * w / 3, np.arange(h), color=ENERGY, lw=1.5, label="energy" + label.get("E", ""))
+    ax.legend(fontsize=8, loc="upper right")
+
+
+def geometry(data: np.ndarray, crop: screen.Crop, title: str = ""):
+    """Left: the whole frame as published (rows energy, columns time), with the crop outlined. Right: the crop.
+    Grey scale from the 1st to the 99.9th percentile, so a few hot pixels don't set it."""
+    full = np.asarray(data).reshape(screen.SHAPE) if np.size(data) == screen.SHAPE[0] * screen.SHAPE[1] \
+        else np.asarray(data).reshape(1, -1)
     vmin, vmax = np.percentile(full, [1, 99.9])
-
-    fig, (a, b) = plt.subplots(1, 2, figsize=(12, 5.5), width_ratios=[full.shape[1] / full.shape[0], 1.5])
+    fig, (a, b) = plt.subplots(1, 2, figsize=(12, 5.5))
     a.imshow(full, cmap="gray", vmin=vmin, vmax=vmax, interpolation="nearest")
-    a.contour(inside, levels=[0.5], colors="#eb6834", linewidths=1.5)
-    a.set_title("whole frame, display orientation\nhand crop outlined", fontsize=9)
-    b.imshow(trained, cmap="gray", vmin=vmin, vmax=vmax, interpolation="nearest")
-    b.set_title(f"hand crop, {trained.shape[0]} x {trained.shape[1]}\n(rows from 184 are padding)", fontsize=9)
+    outline(a, crop)
+    a.set_title(f"whole frame {full.shape[0]} x {full.shape[1]}, crop outlined"
+                + (f"; beam on the {', '.join(crop.edges)} edge" if crop.edges else ""), fontsize=9)
+    if crop.image is not None:
+        b.imshow(crop.image, cmap="viridis", interpolation="nearest")
+        projections(b, crop.image, None)
+    b.set_title(f"crop {screen.CROP} x {screen.CROP}, background-subtracted" if crop.image is not None else "no crop",
+                fontsize=9)
     for ax in (a, b):
-        ax.set_xlabel("column")
-        ax.set_ylabel("row")
+        ax.set_xlabel("column (time)")
+        ax.set_ylabel("row (energy)")
     fig.suptitle(title, fontsize=10)
     fig.tight_layout()
     return fig
 
 
 def background(image: np.ndarray, brightest: np.ndarray, title: str = ""):
-    """Left: a background, as subtracted from each hand crop. Right: the hand crop of the frame with the highest
-    pixel, where beam would show. Each in grey from its own 1st to 99.9th percentile."""
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.5))
+    """Left: a background, as subtracted from each frame. Right: the frame with the highest pixel, where beam would
+    show. Each in grey from its own 1st to 99.9th percentile."""
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5))
     for ax, im, name in zip(axes, (image, brightest), ("background", "brightest frame")):
-        vmin, vmax = np.percentile(im[:screen.PIXEL_ROWS], [1, 99.9])
+        vmin, vmax = np.percentile(im, [1, 99.9])
         fig.colorbar(ax.imshow(im, cmap="gray", vmin=vmin, vmax=vmax, interpolation="nearest"), ax=ax,
                      label="counts")
-        ax.set_title(f"{name} (rows from {screen.PIXEL_ROWS} are padding)", fontsize=9)
+        ax.set_title(name, fontsize=9)
         ax.set_xlabel("column")
         ax.set_ylabel("row")
     fig.suptitle(title, fontsize=10)
@@ -73,195 +83,78 @@ def background(image: np.ndarray, brightest: np.ndarray, title: str = ""):
     return fig
 
 
-def peek(crop: np.ndarray, processed: np.ndarray, valley: screen.Valley, stats: dict | None, x: np.ndarray,
-         title: str = ""):
-    """Left: the hand crop as cut. Middle: the frame after screen.process, with the energy cut, the rows
-    SENS_ROWS above and below it (the cut-sensitivity check), the witness band shaded, the drive and witness x
-    centroids, the drive's +-1 sigma and the EDGE_BAND edge bands. Right: the smoothed y projection the cut was
-    found on, with its peaks; the cut lies between the two ringed ones. x in mm."""
-    mm = 1e3 * x
-    half = (mm[1] - mm[0]) / 2
-    extent = (mm[0] - half, mm[-1] + half, crop.shape[0] - 0.5, -0.5)
-    fig, (a, b, c) = plt.subplots(1, 3, figsize=(15, 5.5), sharey=True, width_ratios=[1, 1, 0.5])
-    vmin, vmax = np.percentile(crop[:screen.PIXEL_ROWS], [1, 99.9])
-    a.imshow(crop, cmap="gray", vmin=vmin, vmax=vmax, extent=extent, aspect="auto", interpolation="nearest")
-    a.set_title("hand crop (counts)", fontsize=9)
-    b.imshow(processed, cmap="gray", extent=extent, aspect="auto", interpolation="nearest")
-    b.set_title("processed: cut, witness band shaded, centroids, drive +-1 sigma, edge bands", fontsize=9)
-    band = 1e3 * screen.EDGE_BAND
-    b.axvspan(extent[0], extent[0] + band, color="#d6c94a", alpha=0.3)
-    b.axvspan(extent[1] - band, extent[1], color="#d6c94a", alpha=0.3)
-    rows = np.arange(len(valley.smoothed))
-    c.plot(valley.smoothed, rows, color="k", lw=1)
-    c.plot(valley.smoothed[valley.peaks], valley.peaks, "o", ms=4, mfc="none", color="0.5")
-    if valley.between:
-        c.plot(valley.smoothed[list(valley.between)], valley.between, "o", ms=9, mfc="none", color="k")
-    c.set_title("y projection, smoothed", fontsize=9)
-    if valley.cut is not None:
-        for ax in (b, c):
-            ax.axhline(valley.cut, color=CUT, lw=1.2, label="cut")
-            for shift in (-screen.SENS_ROWS, screen.SENS_ROWS):
-                ax.axhline(valley.cut + shift, color=CUT, lw=0.8, ls=":")
-    if stats is not None:
-        witness_rows = (-0.5, stats["cut_row"] + 0.5) if stats["witness_low"] else \
-            (stats["cut_row"] + 0.5, screen.PIXEL_ROWS - 0.5)
-        b.axhspan(*witness_rows, color=WITNESS, alpha=0.15)
-        b.axvline(1e3 * stats["x_d"], color=DRIVE, lw=1.5, label="x_d")
-        for sign in (-1, 1):
-            b.axvline(1e3 * (stats["x_d"] + sign * np.sqrt(stats["var_d"])), color=DRIVE, lw=0.8, ls="--")
-        b.axvline(1e3 * stats["x_w"], color=WITNESS, lw=1.5, label="x_w")
-        b.legend(fontsize=8, loc="lower right")
-    for ax in (a, b):
-        ax.set_xlabel("x (mm)")
-    a.set_ylabel("row")
-    c.set_xlabel("intensity")
-    fig.suptitle(title, fontsize=10)
-    fig.tight_layout()
+def peek(data: np.ndarray, crop: screen.Crop, widths: dict | None, title: str = ""):
+    """Left: the whole frame with the crop outlined. Right: the crop as the reading gets it, with its time and energy
+    projections and FWHMs."""
+    fig = geometry(data, crop, title)
+    if crop.image is not None:
+        projections(fig.axes[1], crop.image, widths)
     return fig
 
 
 def step(record: dict, medians: dict, updates: list):
-    """One step (session.step's record and its capture's updates). Top: the median of each polarity's kept frames
-    (processed, row-corrected), with the step's cut, the witness band shaded and the kept frames' median drive and
-    witness x centroids. Second: each + and - frame's x_d - x_w, kept frames filled and dropped ones hollow, each
-    polarity's median of the kept frames as a line. Third: each frame's TCAV amplitude and phase readback by tag,
-    unmatched frames as x on the time axis. Time from the capture's first frame, by pulse ID; the dropped frames'
-    spans shaded. Fourth: every update of the two L1 phase readbacks (FAST_PACTBR) by its timestamp (one from before
-    the first frame, as a monitor's first update can be, at 0), their medians as lines, exact zeros off the axis, and
-    the two phase setpoints (PREQ) as steps. Fifth: every update of the LI12-14 subbooster phase setpoints (PDES) the
-    same way, each minus its median. Bottom: every update of the BC11 and BC14 bunch-length signals the same way, each
-    as its change from its median in percent, exact zeros and NaN left out. The other L1, L2, bunch-length and drift
-    PVs as text: setpoints and drift PVs first -> last if they changed, readbacks' medians."""
+    """One step (session.step's record and its capture's updates). Top left: the median of the kept crops, with its
+    projections. Top right: each frame's widths against its time in the step, kept frames filled and rejected ones
+    hollow, the step reading's as lines. Middle: every update of the six RF readbacks, each minus its median, with the
+    setpoints' first and last values in the title. Bottom: every update of the BC1 and BC2 bunch-length signals, each
+    as its change from its median in percent, exact zeros and NaN left out. Time from the first frame, by timestamp."""
     frames = record["per_frame"]
-    pulse_ids = np.array(frames["pulse_id"])
-    t = (pulse_ids - pulse_ids[0]) % PULSE_ID_PERIOD / PULSES_PER_SECOND
-    tags, drop = np.array(frames["tag"]), np.array(frames["drop"])
-    mm = 1e3 * screen.x_positions(record["camera"]["RESOLUTION"])
-    half = (mm[1] - mm[0]) / 2
+    t0 = frames["timestamp"][0]
+    t = np.array(frames["timestamp"]) - t0
+    fig = plt.figure(figsize=(13, 15))
+    grid = fig.add_gridspec(3, 2, height_ratios=[1.3, 1, 1])
+    image, widths = fig.add_subplot(grid[0, 0]), fig.add_subplot(grid[0, 1])
+    rf, blen = fig.add_subplot(grid[1, :]), fig.add_subplot(grid[2, :])
+    if "kept" in medians:
+        image.imshow(medians["kept"], cmap="viridis", interpolation="nearest")
+        projections(image, medians["kept"], record["reading"])
+    image.set_title(f"median of {record['kept']} kept crops of {record['frames']} read", fontsize=9)
+    for key, (colour, marker, line) in WIDTH_STYLES.items():
+        values = [np.nan if w is None else w[key] for w in frames["widths"]]
+        kept = np.array([r is None for r in frames["rejected"]])
+        widths.plot(t[kept], np.array(values)[kept], marker, color=colour, ls="none", label=key)
+        widths.plot(t[~kept], np.array(values)[~kept], marker, color=colour, mfc="none", ls="none")
+        if record["reading"]:
+            widths.axhline(record["reading"][key], color=colour, ls=line, lw=1)
+    widths.set_yscale("log")
+    widths.set_xlabel("time from the first frame (s)")
+    widths.set_ylabel("width (px)")
+    widths.legend(fontsize=8, ncol=2)
+    widths.set_title(f"rejected: {record['rejected'] or 'none'}", fontsize=9)
 
-    fig = plt.figure(figsize=(13, 22))
-    grid = fig.add_gridspec(6, 2, height_ratios=[1.4, 1, 1, 1, 1, 1.3])
-    images = [fig.add_subplot(grid[0, 0]), fig.add_subplot(grid[0, 1])]
-    offsets = fig.add_subplot(grid[1, :])
-    readbacks = [fig.add_subplot(grid[2, 0]), fig.add_subplot(grid[2, 1])]
-    l1 = fig.add_subplot(grid[3, :])
-    l2 = fig.add_subplot(grid[4, :])
-    blen = fig.add_subplot(grid[5, :])
-    for ax, sign in zip(images, ("+", "-")):
-        p = record["polarity"][sign]
-        ax.set_title(f"{sign}V: median of {p.get('frames', p['kept'])} kept frames ({p['kept']} with band "
-                     f"statistics, {p['dropped']} dropped)", fontsize=9)
-        ax.set_xlabel("x (mm)")
-        ax.set_ylabel(f"row (the padding from {screen.PIXEL_ROWS} not shown)")
-        if sign not in medians:
-            continue
-        ax.imshow(medians[sign], cmap="gray", extent=(mm[0] - half, mm[-1] + half, medians[sign].shape[0] - 0.5, -0.5),
-                  aspect="auto", interpolation="nearest")
-        ax.set_ylim(screen.PIXEL_ROWS - 0.5, -0.5)
-        if record["cut_row"] is not None:
-            ax.axhline(record["cut_row"], color=CUT, lw=1.2, label="step cut")
-        if "x_d" in p:
-            witness_rows = (-0.5, record["cut_row"] + 0.5) if p["witness_low"] else \
-                (record["cut_row"] + 0.5, screen.PIXEL_ROWS - 0.5)
-            ax.axhspan(*witness_rows, color=WITNESS, alpha=0.15)
-            ax.axvline(1e3 * p["x_d"], color=DRIVE, lw=1.5, label="x_d")
-            ax.axvline(1e3 * p["x_w"], color=WITNESS, lw=1.5, label="x_w")
-        ax.legend(fontsize=8, loc="lower right")
+    for kind, name in pvs.MONITOR["RF readbacks"].items():
+        s = record["rf"].get(name, {"updates": 0})
+        mine = [u for u in updates if u.name == name and np.isfinite(u.value)]
+        if mine and s.get("median") is not None:
+            label = f"{kind} readback: median {s['median']:.3f} {pvs.WRITE[kind]['unit']}, {s['updates']} updates"
+            rf.plot([max(u.timestamp - t0, 0) for u in mine], [u.value - s["median"] for u in mine], ".", ms=4,
+                    label=label)
+    rf.axhline(0, color="0.5", lw=1)
+    rf.set_xlabel("time from the first frame (s), by timestamp")
+    rf.set_ylabel("RF readback minus its median")
+    rf.legend(fontsize=8, ncol=2)
+    rf.set_title("; ".join(f"{kind} setpoint {changed(record['rf'].get(w['pv'], {'updates': 0}))}"
+                           for kind, w in pvs.WRITE.items()), fontsize=8)
 
-    for sign in ("+", "-"):
-        colour, marker = TAGS[sign]
-        idx = [i for i, s in enumerate(frames["band_stats"]) if s is not None and tags[i] == sign]
-        offset = np.array([1e3 * (frames["band_stats"][i]["x_d"] - frames["band_stats"][i]["x_w"]) for i in idx])
-        dropped = drop[idx]
-        offsets.plot(t[idx][~dropped], offset[~dropped], marker, color=colour, ms=7, ls="none", label=f"{sign}V kept")
-        offsets.plot(t[idx][dropped], offset[dropped], marker, color=colour, mfc="none", ms=7, ls="none",
-                     label=f"{sign}V dropped")
-        if "x_d - x_w" in record["polarity"][sign]:
-            offsets.axhline(1e3 * record["polarity"][sign]["x_d - x_w"], color=colour, lw=1.2)
-    offsets.set_ylabel("x_d - x_w (mm)")
-    offsets.legend(fontsize=8, ncol=4)
-
-    for ax, key, unit in zip(readbacks, ("amplitude", "phase"), ("MV", "deg")):
-        values = np.array([np.nan if v is None else v for v in frames[key]])
-        for tag, (colour, marker) in TAGS.items():
-            ax.plot(t[tags == tag], values[tags == tag], marker, color=colour, ms=5, ls="none", label=tag)
-        bottom = np.nanmin(values) if np.isfinite(values).any() else 0
-        ax.plot(t[tags == "unmatched"], np.full(np.sum(tags == "unmatched"), bottom), "x", color="k", ms=6, ls="none",
-                label="unmatched")
-        ax.set_ylabel(f"TCAV {key} ({unit})")
-        ax.legend(fontsize=8, ncol=5)
-    for ax in [offsets, *readbacks]:
-        for i in np.flatnonzero(drop):
-            ax.axvspan(t[i] - 0.05, t[i] + 0.05, color="0.85", lw=0)
-        ax.set_xlabel("time from the first frame (s)")
-
-    pact = [name for name in pvs.L1 if name.endswith(":FAST_PACTBR")]
-    preq = [name for name in pvs.L1 if name.endswith(":PREQ")]
-    for readback, setpoint, (colour, marker, size, dashes) in zip(pact, preq, L1_STYLES):
-        s = record["phases"][readback]
-        mine = [u for u in updates if u.name == readback]
-        t_update = [max(u.timestamp - frames["timestamp"][0], 0) for u in mine]
-        l1.plot(t_update, [u.value for u in mine], marker, color=colour, mfc="none", ms=size, ls="none",
-                label=f"{readback}: {s['updates']} updates, {s.get('zeros', 0)} exact zeros")
-        if s.get("median") is not None:
-            l1.axhline(s["median"], color=colour, lw=1.2)
-        mine = [u for u in updates if u.name == setpoint]
-        t_update = [max(u.timestamp - frames["timestamp"][0], 0) for u in mine]
-        l1.plot(t_update, [u.value for u in mine], dashes, color=colour, lw=1, drawstyle="steps-post",
-                label=f"{setpoint}: {len(mine)} updates")
-    nonzero = [u.value for u in updates if u.name in pact + preq and u.value != 0 and np.isfinite(u.value)]
-    if nonzero:
-        l1.set_ylim(min(nonzero) - 0.1, max(nonzero) + 0.1)
-    l1.set_xlabel("time from the first frame (s), by timestamp")
-    l1.set_ylabel("L1 phase (deg)")
-    l1.legend(fontsize=8, ncol=2)
-    setpoints = [f"{name} {changed(record['phases'][name])}" for name in pvs.L1 if name.endswith(":SSSB_PDES")]
-    amplitudes = [f"{name} median {median(record['phases'][name])}" for name in pvs.L1 if name.endswith(":FAST_AACTBR")]
-    l1.set_title("; ".join(setpoints) + "\n" + "; ".join(amplitudes), fontsize=8)
-
-    # The subbooster setpoints the L2 multiknob moves, each minus its median: on 11-04 they sat about 2 deg apart and
-    # moved together by about 0.05 deg. LI11's (0; the multiknob doesn't move it) and the readbacks go in the title.
-    moved = [name for name in pvs.L2 if name.endswith(":PDES") and not name.startswith("LI11:")]
-    for name, (colour, marker, size) in zip(moved, L2_STYLES):
-        s = record["phases"][name]
-        mine = [u for u in updates if u.name == name]
-        t_update = [max(u.timestamp - frames["timestamp"][0], 0) for u in mine]
-        l2.plot(t_update, [u.value - s["median"] for u in mine], marker, color=colour, mfc="none", ms=size, ls="none",
-                label=f"{name}: median {s['median']:.3f}, {s['updates']} updates" if mine else f"{name}: no update")
-    l2.axhline(0, color="0.5", lw=1)
-    l2.set_xlabel("time from the first frame (s), by timestamp")
-    l2.set_ylabel("L2 subbooster setpoint\nminus its median (deg)")
-    l2.legend(fontsize=8, ncol=3)
-    rest = [[name for name in pvs.L2 if name not in moved and name.endswith(kind)] for kind in (":PDES", ":PHAS")]
-    l2.set_title("\n".join("; ".join(f"{name} {changed(record['phases'][name])}" for name in names) for names in rest),
-                 fontsize=8)
-
-    # Bunch length: BC11's and BC14's signal per shot, each as its change from its median (absolute counts aren't
-    # comparable across sessions). The injector's and sector 20's medians and the drift PVs go in the title.
-    shown = [name for name in pvs.BLEN if name.split(":")[1] in ("LI11", "LI14")]
-    for name, (colour, marker, size) in zip(shown, BLEN_STYLES):
+    for name in pvs.BLEN:
         s = record["drift"][name]
         mine = [u for u in updates if u.name == name and u.value != 0 and np.isfinite(u.value)]
-        t_update = [max(u.timestamp - frames["timestamp"][0], 0) for u in mine]
-        blen.plot(t_update, [100 * (u.value / s["median"] - 1) for u in mine], marker, color=colour, mfc="none",
-                  ms=size, ls="none", label=f"{name}: median {median(s)}, {s['updates']} updates, "
-                                            f"{s.get('zeros', 0)} exact zeros, {s.get('nans', 0)} NaN")
+        if mine and s.get("median"):
+            blen.plot([max(u.timestamp - t0, 0) for u in mine], [100 * (u.value / s["median"] - 1) for u in mine],
+                      ".", ms=4, label=f"{pvs.BLEN[name]}: median {median(s)}, {s['updates']} updates")
     blen.axhline(0, color="0.5", lw=1)
     blen.set_xlabel("time from the first frame (s), by timestamp")
     blen.set_ylabel("bunch length signal,\nchange from its median (%)")
-    blen.legend(fontsize=8, ncol=2)
-    entries = ([f"{name} median {median(record['drift'][name])}" for name in pvs.BLEN if name not in shown]
-               + [f"{name} {changed(record['drift'][name])}" for name in pvs.DRIFT])
-    blen.set_title("\n".join("; ".join(entries[i:i + 3]) for i in range(0, len(entries), 3)), fontsize=7)
+    blen.legend(fontsize=8)
+    tcav = [f"{name.split(':')[1]} {median(s)}" for name, s in record["tcav"].items() if name in pvs.TCAV_AMPLITUDES]
+    blen.set_title("XTCAV amplitude: " + "; ".join(tcav), fontsize=8)
 
     r = record["reading"]
     failed = [name for name, ok in record["checks"].items() if not ok]
     fig.suptitle(f"step: {'valid' if record['valid'] else 'invalid (' + '; '.join(failed) + ')'}\n"
                  + ("no reading" if r is None else
-                    f"spacing {r['spacing_um']:.1f} um, drive sigma_z {r['drive_sigma_z_um']:.1f} um, drive fraction "
-                    f"{r['drive_charge_fraction']:.3f}, edge fraction {r['edge_frac']:.4f}, cut sensitivity "
-                    f"{r['cut_sens_um']:.1f} um")
-                 + f"; tags {record['tags']}", fontsize=10)
+                    f"time FWHM {r['time_fwhm_px']:.1f} px, rms {r['time_rms_px']:.1f}; energy FWHM "
+                    f"{r['energy_fwhm_px']:.1f} px, rms {r['energy_rms_px']:.1f}"), fontsize=10)
     fig.tight_layout()
     return fig
 
@@ -307,35 +200,28 @@ def phases(updates: list, names: list[str], start: float, seconds: float):
     return fig
 
 
-def strip(processed: list, tags, stats: list, t: list, x: np.ndarray, title: str = "", columns: int = 8,
-          most: int = 24):
-    """For session.peek_strip: the newest `most` frames, processed, as small images in `columns` columns, each titled
-    with its tag and with its own cut if it has one; below, each + and - frame's x_d - x_w against time `t` (s), the
-    frames without a cut left out. x in mm."""
-    shown = list(range(len(processed)))[-most:]
+def strip(images: list, per: list, t: list, title: str = "", columns: int = 8, most: int = 24):
+    """For session.peek_strip: the newest `most` crops as small images in `columns` columns, each titled with its
+    time and its rejection (or its time FWHM if kept); below, each kept frame's widths against time `t` (s)."""
+    shown = list(range(len(images)))[-most:]
     rows = -(-len(shown) // columns)
-    mm = 1e3 * x
     fig = plt.figure(figsize=(13, 1.8 * rows + 3))
     grid = fig.add_gridspec(rows + 1, columns, height_ratios=[1] * rows + [1.6])
     for k, i in enumerate(shown):
         ax = fig.add_subplot(grid[k // columns, k % columns])
-        ax.imshow(processed[i], cmap="gray", aspect="auto", interpolation="nearest",
-                  extent=(mm[0], mm[-1], processed[i].shape[0] - 0.5, -0.5))
-        ax.set_ylim(screen.PIXEL_ROWS - 0.5, -0.5)
-        if stats[i] is not None:
-            ax.axhline(stats[i]["cut_row"], color=CUT, lw=1)
-        ax.set_title(f"{tags[i]}, {t[i]:.1f} s", fontsize=8)
+        ax.imshow(images[i], cmap="viridis", aspect="auto", interpolation="nearest")
+        note = per[i]["rejected"] or f"t FWHM {per[i]['widths']['time_fwhm_px']:.0f}"
+        ax.set_title(f"{t[i]:.1f} s, {note}", fontsize=8)
         ax.set_xticks([])
         ax.set_yticks([])
-    offsets = fig.add_subplot(grid[rows, :])
-    for sign in ("+", "-"):
-        colour, marker = TAGS[sign]
-        idx = [i for i in range(len(tags)) if tags[i] == sign and stats[i] is not None]
-        offsets.plot([t[i] for i in idx], [1e3 * (stats[i]["x_d"] - stats[i]["x_w"]) for i in idx], marker,
-                     color=colour, ms=7, ls="none", label=f"{sign}V, own cut")
-    offsets.set_xlabel("time from the first frame (s), by pulse ID")
-    offsets.set_ylabel("x_d - x_w (mm)")
-    offsets.legend(fontsize=8)
+    widths = fig.add_subplot(grid[rows, :])
+    kept = [i for i in range(len(per)) if per[i]["rejected"] is None]
+    for key, (colour, marker, _) in WIDTH_STYLES.items():
+        widths.plot([t[i] for i in kept], [per[i]["widths"][key] for i in kept], marker, color=colour, ls="none",
+                    label=key)
+    widths.set_xlabel("time from the first frame (s), by timestamp")
+    widths.set_ylabel("width (px)")
+    widths.legend(fontsize=8, ncol=4)
     fig.suptitle(title, fontsize=10)
     fig.tight_layout()
     return fig

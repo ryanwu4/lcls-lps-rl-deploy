@@ -1,46 +1,57 @@
 """The soft IOC the Channel Access tests share, and the code and data the comparisons use.
 
-The soft IOC serves real DAQ frames, TCAV readbacks, L1, L2, bunch-length and magnet values, which are not in this
-public repo, so these tests run only where the TEST_15668 DTOTR2 files and the run's .mat are (DTOTR2_DAQ, default
-next to this repo) and are skipped in CI. So are the comparisons with Yiheng Ye's DAQ classes, twobunch-s2e-rl's
-online/features.py and its v7 replay, which need those next to this repo.
+The soft IOC serves real frames of the LCLS XTCAV screen, each with the PV values Zihan Zhu's archive recorded with it
+(raw shots of the 2026-03-23 shift), which are not in this repo, so these tests run only where lcls-mbrl's data are
+(LCLS_MBRL, default next to this repo) and are skipped in CI. So are the comparisons with lcls-mbrl's
+analysis/lcls_features.py, Zihan's handoff (lps_handoff/lps_data.py), his notebook and the objectives his runs recorded,
+which need those. The BO comparisons also need Xopt 2.7 (test_bo.py).
 """
+import ast
+import json
 import os
 import socket
 import subprocess
 import sys
 from pathlib import Path
 
-import h5py
 import numpy as np
 import pytest
-import scipy.io
-from PIL import Image
 
-from twobunch_deploy import advise, pvs, screen
+from twobunch_deploy import advise, pvs
 
 REPO = Path(__file__).resolve().parents[1]
-DAQ = Path(os.environ.get("DTOTR2_DAQ", REPO.parent / "XTCAV_analysis/TEST_15668/images/DTOTR2"))
-# 30 frames of step 8; the pulse ID wraps after the 11th. The "step" mode serves the whole step.
-STEP, FILE, FIRST, LAST = 8, "DTOTR2_data_step08.h5", 20, 50
-MAT = DAQ.parents[1] / "TEST_15668.mat"         # the run's scalars, with the TCAV readbacks
-needs_daq = pytest.mark.skipif(not ((DAQ / FILE).exists() and MAT.exists()),
-                               reason=f"needs the DAQ file {DAQ / FILE} and {MAT}")
-XTCAV = REPO.parent / "XTCAV_analysis"
-YIHENG = XTCAV / "yiheng/DAQ_analysis_class"
-needs_yiheng = pytest.mark.skipif(not (YIHENG / "image.py").exists(), reason=f"needs Yiheng's code in {YIHENG}")
-FEATURES = REPO.parent / "twobunch-s2e-rl/src/twobunch_s2e_rl/online/features.py"
-needs_features = pytest.mark.skipif(not FEATURES.exists(), reason=f"needs {FEATURES}")
-V7 = REPO.parent / "twobunch-s2e-rl/results/4_daq_realism/online_replay_v7_noauto_2026-10-19"
-needs_v7 = pytest.mark.skipif(not ((YIHENG / "image.py").exists() and V7.exists()),
-                              reason=f"needs Yiheng's code in {YIHENG} and the v7 replay in {V7}")
+LCLS = Path(os.environ.get("LCLS_MBRL", REPO.parent / "lcls-mbrl"))
+SHIFT = LCLS / "data/raw/20260323_LPS_NC_HXR"
+RAW = SHIFT / "Data/lps"
+BACKGROUND = RAW / "bkgrnd_img_avg.npy"             # the shift's background, as Zihan's notebook took it
+RUN = RAW / "xopt/2_mse_lat"                        # his BO run: 33 evaluations of 5 snapshots and an objective frame
+DUMP = SHIFT / "20260323_2_mse_lat.yml"             # its Xopt dump: the data, VOCS and generator
+N_FRAMES = 30                                       # the soft IOC's frames: the run's first 6 evaluations
+needs_lcls = pytest.mark.skipif(not (BACKGROUND.exists() and RUN.exists()),
+                                reason=f"needs the 2026-03-23 raw shots in {RAW}")
+FEATURES = LCLS / "analysis/lcls_features.py"
+HANDOFF = LCLS / "data/zihan_lps/lps_handoff/lps_data.py"
+NOTEBOOK = LCLS / "Live_test_LPS_BO-20260323_ZZ.ipynb"
+TABLE = LCLS / "meas_shot_table.csv"
+needs_sources = pytest.mark.skipif(not (FEATURES.exists() and HANDOFF.exists() and NOTEBOOK.exists()),
+                                   reason=f"needs lcls_features.py, lps_data.py and Zihan's notebook in {LCLS}")
+
+# The PVs the soft IOC doesn't serve: the XTCAV's DMP0 names read None on 2026-03-23, and the notebook's were never
+# recorded. Its DMPH names weren't recorded either: the IOC serves an on XTCAV under them (45-60 in the archive).
+NOT_SERVED = ["TCAV:DMP0:360:0:FB_FAST_AACTCUHBR", "TCAV:DMP0:360:0:FB_FAST_PACTCUHBR", "TCAV:DMPH:360:0:AACTCUHBR",
+              "TCAV:DMPH:360:0:PACTCUHBR"]
+TCAV_STAND_IN = {"TCAV:DMPH:360:0:FB_FAST_AACTCUHBR": 50.0, "TCAV:DMPH:360:0:FB_FAST_PACTCUHBR": 80.0}
+# The setpoints the archive didn't record on 2026-03-23: L1S's from its SETDATA_0, L1X's as Zihan's notebook read them
+SETPOINT_STAND_IN = {"ACCL:LI21:1:L1S_ADES": "ACCL:LI21:1:L1S_ADES:SETDATA_0",
+                     "ACCL:LI21:1:L1S_PDES": "ACCL:LI21:1:L1S_PDES:SETDATA_0",
+                     "ACCL:LI21:180:L1X_ADES": 18.6, "ACCL:LI21:180:L1X_PDES": -165.0}
 
 
 @pytest.fixture(autouse=True)
 def episodes_apart(monkeypatch):
     """Each use_goal() 2 ms after the last. Episode logs are named to the millisecond (episode_<HHMMSS_mmm>.jsonl);
-    at the machine episodes start a step (15 s or more) apart, but with instant stand-in readings two can start in the
-    same millisecond, and the second then logs into the first's file (main's CI, 12-03)."""
+    at the machine episodes start a step apart, but with instant stand-in readings two can start in the same
+    millisecond, and the second then logs into the first's file."""
     import time
     use_goal = advise.use_goal
 
@@ -50,114 +61,58 @@ def episodes_apart(monkeypatch):
     monkeypatch.setattr(advise, "use_goal", apart)
 
 
-def camera(min_x, min_y, size_x, size_y, **changes):
-    """The camera readbacks (machine.camera_settings()) at an ROI: the training values, the driver's own
-    unbinned output, and any `changes`."""
-    return {**screen.TRAINED, "MinX_RBV": min_x, "MinY_RBV": min_y, "SizeX_RBV": size_x, "SizeY_RBV": size_y,
-            "ReverseX_RBV": "No", "ReverseY_RBV": "No", "ArraySizeX_RBV": size_x, "ArraySizeY_RBV": size_y,
-            "NDArrayPort_RBV": "PS107", "ArraySize0_RBV": size_x, "ArraySize1_RBV": size_y, **changes}
+def snapshots(n=N_FRAMES) -> list[dict]:
+    """The run's first `n` snapshots (each a dict of the PVs Zihan's notebook read after an evaluation, the screen's
+    image among them), in time order."""
+    return [np.load(p, allow_pickle=True).item() for p in sorted(RUN.glob("*_[1-5]_data.npy"))[:n]]
 
 
-# the soft IOC's modes: the camera at the trained ROI (as in the DAQ runs), at the full sensor (as for the first camera
-# test on 2026-10-30) and at the ROI read on srv01 on 2026-10-30 15:26, which misses the trained ROI's bottom rows. The
-# "step" mode serves the whole step at the trained ROI, with the pixel size read on srv01 on 2026-10-30.
-MODES = {"roi": camera(396, 70, 184, 894), "full": camera(0, 0, 1292, 964), "srv01": camera(346, 38, 324, 860),
-         "step": camera(396, 70, 184, 894, RESOLUTION=31.22)}
+def background() -> np.ndarray:
+    return np.load(BACKGROUND)
 
 
-def pil_crop(frame):
-    """A DAQ frame at the trained ROI, oriented (TEST_15668's: a transpose) and hand-cropped by PIL, as the
-    DAQ classes do."""
-    return np.array(Image.fromarray(np.ascontiguousarray(frame.T)).crop(screen.HAND_CROP))
+def served(snapshot: dict) -> dict:
+    """The scalar PV values the soft IOC serves with a frame: the snapshot's, the stand-ins for the PVs it lacks, and a
+    different constant for each other PV in pvs.READ, so a test sees a PV read under another's name."""
+    out = {}
+    for i, name in enumerate(pvs.READ):
+        if name in NOT_SERVED or name == pvs.CAMERA:
+            continue
+        stand_in = SETPOINT_STAND_IN.get(name)
+        value = snapshot.get(name) if stand_in is None else snapshot[stand_in] if isinstance(stand_in, str) else stand_in
+        out[name] = float(TCAV_STAND_IN.get(name, 100.0 + i) if value is None else value)
+    return out
 
 
-def daq(first=FIRST, last=LAST):
-    """The frames the soft IOC serves, as (SizeY, SizeX) arrays, and their camera frame IDs (their pulse IDs);
-    daq(0, None) for the "step" mode."""
-    with h5py.File(DAQ / FILE) as f:
-        data = f["entry/data/data"][first:last]
-        frame_ids = f["entry/instrument/NDAttributes/NDArrayUniqueId"][first:last].tolist()
-    return data, frame_ids
-
-
-def tcav_readbacks() -> dict:
-    """The DAQ's TCAV amplitude and phase readbacks (BSA_List_S20) of the shots of the soft IOC's step, by pulse ID:
-    {pulse ID: (amplitude, phase)}. One frame of the step has no shot in the DAQ, so no readback."""
-    m = scipy.io.loadmat(MAT, simplify_cells=True)["data_struct"]
-    shots = np.asarray(m["scalars"]["common_index"]) - 1
-    readbacks = m["scalars"]["BSA_List_S20"]
-    amplitude = np.asarray(readbacks["TCAV_LI20_2400_A"], float)[shots]
-    phase = np.asarray(readbacks["TCAV_LI20_2400_P"], float)[shots]
-    images = m["images"]["DTOTR2"]
-    pulse_id = np.asarray(images["pid"])[np.asarray(images["common_index"]) - 1]
-    here = np.asarray(m["scalars"]["steps"])[shots] == STEP
-    return {int(p): (float(a), float(ph)) for p, a, ph in zip(pulse_id[here], amplitude[here], phase[here])}
-
-
-# The PVs the soft IOC serves per shot, and the DAQ list and PV whose value at each frame's shot it serves. For the
-# beam-rate L1 readbacks (FAST_PACTBR, FAST_AACTBR) and bunch-length signals (BRAWBR), the DAQ's own record of them
-# (FAST_PACT and FAST_AACT in BSA_List_S11RF; BRAW in the BSA list of the monitor's sector). For the PREQs, which are
-# in no DAQ and on srv01 changed at 5 Hz (11-05), their station's FAST_PACT as a stand-in.
-PER_SHOT = {**{name: ("BSA_List_S11RF", name.removesuffix("BR")) for name in pvs.L1 if name.endswith("BR")},
-            **{name: ("BSA_List_S11RF", name.replace(":PREQ", ":FB:FAST_PACT")) for name in pvs.L1
-               if name.endswith(":PREQ")},
-            **{name: ("BSA_List_S" + name.split(":")[1][-2:], name.removesuffix("BR")) for name in pvs.BLEN}}
-# The drift PVs are in none of TEST_15668's lists: the soft IOC serves each a different constant, so a test sees a PV
-# read under another's name.
-DRIFT_STAND_IN = {name: 100.0 + i for i, name in enumerate(pvs.DRIFT)}
-# The beam PVs the same way: TEST_15668 has the toroids, BPMs and laser power, but not under their live BR names.
-BEAM_STAND_IN = {name: 200.0 + i for i, name in enumerate(pvs.BEAM)}
-# The slow PVs read before each capture: the movers come first, so their pot readbacks (odd places) are 0.1, 0.3, ...,
-# 1.5 mm, some inside the trained +-0.75 mm and some outside.
-SLOW_STAND_IN = {name: round(0.1 * i, 3) for i, name in enumerate(pvs.SLOW)}
-
-
-def shot_values(daq_names: dict) -> dict:
-    """The DAQ's values at the shots of the soft IOC's step, by pulse ID: {pulse ID: {key: value}} for each key of
-    `daq_names`, {key: (DAQ list, PV)}. The .mat names a PV with _ for each :."""
-    m = scipy.io.loadmat(MAT, simplify_cells=True)["data_struct"]
-    shots = np.asarray(m["scalars"]["common_index"]) - 1
-    images = m["images"]["DTOTR2"]
-    pulse_id = np.asarray(images["pid"])[np.asarray(images["common_index"]) - 1]
-    here = np.asarray(m["scalars"]["steps"])[shots] == STEP
-    values = {key: np.asarray(m["scalars"][daq_list][pv.replace(":", "_")], float)[shots][here]
-              for key, (daq_list, pv) in daq_names.items()}
-    return {int(p): {key: float(v[i]) for key, v in values.items()} for i, p in enumerate(pulse_id[here])}
-
-
-def per_shot_values() -> dict:
-    """The soft IOC's PER_SHOT PVs at the shots of its step, by pulse ID: {pulse ID: {PV: value}}."""
-    return shot_values(PER_SHOT)
-
-
-def constant_values() -> dict:
-    """The value the soft IOC serves throughout for each L1 and L2 PV not in PER_SHOT: the step's median in the DAQ
-    (nonBSA_List_LINAC_SBST)."""
-    names = [n for n in [*pvs.L1, *pvs.L2] if n not in PER_SHOT]
-    shots = shot_values({n: ("nonBSA_List_LINAC_SBST", n) for n in names}).values()
-    return {n: float(np.nanmedian([s[n] for s in shots])) for n in names}
-
-
-def magnet_values(mat: Path = MAT) -> dict:
-    """Each magnet supply's median over a DAQ run (nonBSA_List_S20Magnets, or nonBSA_List_S19 for the LI19 quads;
-    TEST_15668's for the soft IOC)."""
-    scalars = scipy.io.loadmat(mat, simplify_cells=True)["data_struct"]["scalars"]
-    values = {}
-    for name in pvs.MAGNETS:
-        key = name.replace(":", "_")
-        magnets = scalars["nonBSA_List_S20Magnets" if key in scalars["nonBSA_List_S20Magnets"] else "nonBSA_List_S19"]
-        values[name] = float(np.nanmedian(np.asarray(magnets[key], float)))
-    return values
+def functions(path: Path, names: list[str], prelude: str = "") -> dict:
+    """The functions `names` of the module or notebook at `path`, run without the rest of it (lcls_features.py reads
+    sys.argv and pandas at import; the notebook needs the machine). A notebook's functions are taken from its code
+    cells; `prelude` runs first (its imports)."""
+    if path.suffix == ".ipynb":
+        chunks = ["".join(c["source"]) for c in json.loads(path.read_text())["cells"] if c["cell_type"] == "code"]
+    else:
+        chunks = [path.read_text()]
+    found = {}
+    for chunk in chunks:
+        try:
+            tree = ast.parse(chunk)
+        except SyntaxError:                 # a notebook cell with IPython magic
+            continue
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name in names and node.name not in found:
+                found[node.name] = ast.get_source_segment(chunk, node)
+    namespace = {}
+    exec(prelude + "\n" + "\n\n".join(found[n] for n in names), namespace)
+    return {n: namespace[n] for n in names}
 
 
 @pytest.fixture(scope="session")
 def replay():
-    """One soft IOC for the whole test run; replay(mode) sets the camera readbacks to MODES[mode] and starts
-    publishing the frames and TCAV readbacks again (soft_ioc.py).
+    """One soft IOC for the whole test run; replay(mode) serves its frames again from the first (soft_ioc.py).
 
-    The soft IOC, and Channel Access for this process, use 127.0.0.1 and a free port only: the tests can't
-    reach a real IOC, and no other host can see the soft IOC. pyepics reads these settings once, when it
-    starts Channel Access, so all tests in a process share one IOC.
+    The soft IOC, and Channel Access for this process, use 127.0.0.1 and a free port only: the tests can't reach a
+    real IOC, and no other host can see the soft IOC. pyepics reads these settings once, when it starts Channel Access,
+    so all tests in a process share one IOC.
     """
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.bind(("127.0.0.1", 0))
@@ -168,11 +123,10 @@ def replay():
     with pytest.MonkeyPatch.context() as mp:
         for k, v in env.items():
             mp.setenv(k, v)
-        ioc = subprocess.Popen([sys.executable, REPO / "tests/soft_ioc.py", DAQ / FILE, str(FIRST), str(LAST)],
-                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-                               env={**os.environ, "PYTHONPATH": str(REPO)})
+        ioc = subprocess.Popen([sys.executable, REPO / "tests/soft_ioc.py"], stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, text=True, env={**os.environ, "PYTHONPATH": str(REPO)})
 
-        def start(mode="roi"):
+        def start(mode="replay"):
             ioc.stdin.write(mode + "\n")
             ioc.stdin.flush()
             assert ioc.stdout.readline().strip() == "ready"
@@ -182,28 +136,3 @@ def replay():
         finally:
             ioc.kill()
             ioc.wait()
-
-
-@pytest.fixture(scope="session")
-def knob(replay):
-    """The stand-in multiknob service (mkb_server.py), for the whole test run, on the soft IOC of `replay`. PVAccess for
-    this process and the server use 127.0.0.1 and free ports only, set in the environment before p4p reads it."""
-    ports = []
-    for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
-        with socket.socket(socket.AF_INET, kind) as s:
-            s.bind(("127.0.0.1", 0))
-            ports.append(str(s.getsockname()[1]))
-    env = {"EPICS_PVA_ADDR_LIST": "127.0.0.1", "EPICS_PVA_AUTO_ADDR_LIST": "NO", "EPICS_PVA_SERVER_PORT": ports[0],
-           "EPICS_PVA_BROADCAST_PORT": ports[1], "EPICS_PVAS_INTF_ADDR_LIST": "127.0.0.1",
-           "EPICS_PVAS_SERVER_PORT": ports[0], "EPICS_PVAS_BROADCAST_PORT": ports[1]}
-    with pytest.MonkeyPatch.context() as mp:
-        for k, v in env.items():
-            mp.setenv(k, v)
-        server = subprocess.Popen([sys.executable, REPO / "tests/mkb_server.py"], stdout=subprocess.PIPE, text=True,
-                                  env={**os.environ, "PYTHONPATH": str(REPO)})
-        try:
-            assert server.stdout.readline().strip() == "ready"
-            yield server
-        finally:
-            server.kill()
-            server.wait()
