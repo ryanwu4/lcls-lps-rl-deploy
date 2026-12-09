@@ -125,7 +125,8 @@ WRITE = {"L1S_A": {"pv": "ACCL:LI21:1:L1S_ADES", "unit": "MeV", "step": 0.5, "bu
          "L2_A": {"pv": "ACCL:LI22:1:ADES", "unit": "MeV", "step": 5.0, "budget": 20.0},
          "L2_P": {"pv": "ACCL:LI22:1:PDES", "unit": "deg", "step": 0.5, "budget": 1.0}}
 STEP_SCALE = (0.3, 1.5)
-AMPLITUDE_STEP_SCALE = (0.1, 1.5)     # the amplitudes' safe step is known only on the day (Ryan 12-08): trained down to 0.1
+AMPLITUDE_STEP_SCALE = (0.1, 1.5)     # the amplitudes' safe step is known only on the day (Ryan 12-08); the installed
+                                      # six-knob policy trained at 0.3-1.5: below that use_goal() warns
 # Ryan 12-08: the session limits, the same for MBRL and BO: phases +-1 deg (L1X +-3 deg, the budgets above) and writes
 # of 0.25 deg: arm with step_scale 0.5 per kind; 1.0 (0.5 deg) only when tools/day_check.py says the day is shallow
 
