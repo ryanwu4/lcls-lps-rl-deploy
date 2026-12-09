@@ -119,12 +119,14 @@ MONITOR = {"charge": "TORO:CLTH:108:TMIT",
 # 0.25-0.5 deg are reasonable; large amplitude steps can trip MPS (the LEMs are mismatched at the new energy), so the
 # amplitudes' limits wait for his numbers (docs/LCLS_DIFFERENCES.md, open questions).
 WRITE = {"L1S_A": {"pv": "ACCL:LI21:1:L1S_ADES", "unit": "MeV", "step": 0.5, "budget": 1.0},
-         "L1S_P": {"pv": "ACCL:LI21:1:L1S_PDES", "unit": "deg", "step": 0.5, "budget": 2.0},
+         "L1S_P": {"pv": "ACCL:LI21:1:L1S_PDES", "unit": "deg", "step": 0.5, "budget": 1.0},
          "L1X_A": {"pv": "ACCL:LI21:180:L1X_ADES", "unit": "MeV", "step": 0.5, "budget": 1.0},
          "L1X_P": {"pv": "ACCL:LI21:180:L1X_PDES", "unit": "deg", "step": 0.5, "budget": 3.0},
          "L2_A": {"pv": "ACCL:LI22:1:ADES", "unit": "MeV", "step": 5.0, "budget": 20.0},
-         "L2_P": {"pv": "ACCL:LI22:1:PDES", "unit": "deg", "step": 0.5, "budget": 2.0}}
+         "L2_P": {"pv": "ACCL:LI22:1:PDES", "unit": "deg", "step": 0.5, "budget": 1.0}}
 STEP_SCALE = (0.3, 1.5)
+# Ryan 12-08: the session limits, the same for MBRL and BO: phases +-1 deg (L1X +-3 deg, the budgets above) and writes
+# of 0.25 deg: arm with step_scale 0.5 per kind; 1.0 (0.5 deg) only when tools/day_check.py says the day is shallow
 
 # PV name -> what it is
 READ: dict[str, str] = {

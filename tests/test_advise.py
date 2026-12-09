@@ -422,16 +422,16 @@ def test_propose_from_a_real_step(replay, monkeypatch):
 
 @needs_lcls
 def test_run_until_the_budget_is_used_up(armed, monkeypatch):     # noqa: F811
-    """Unattended at full scale on L1S and L2 phase, which reach their budgets (2 deg) after 4 writes of 0.5 deg; the
+    """Unattended at full scale on L1S and L2 phase, which reach their budgets (1 deg) after 2 writes of 0.5 deg; the
     next proposal is clipped to 0 on every knob and the run stops there, leaving it undecided."""
     _, ledger, _ = armed
     start(monkeypatch, *[fake() for _ in range(6)])
     monkeypatch.setattr(advise.policy(), "act", lambda inputs: np.array([0.0, 1.0, 0.0, 0.0, 0.0, 1.0]))
     assert advise.run(None) == "the budget used up on every knob"
     done = [e for e in lines(ledger)[1:] if e["state"] == "done"]
-    assert [e["kind"] for e in done] == ["L1S_P", "L2_P"] * 4
+    assert [e["kind"] for e in done] == ["L1S_P", "L2_P"] * 2
     log = [json.loads(line) for line in advise._episode["log"].read_text().splitlines()]
-    assert [d["decision"] for d in log if "applied" in d] == ["applied (unattended)"] * 4          # decision lines
+    assert [d["decision"] for d in log if "applied" in d] == ["applied (unattended)"] * 2          # decision lines
     assert advise._proposal["decision"] is None and log[-1]["reason"] == "the budget used up on every knob"
 
 

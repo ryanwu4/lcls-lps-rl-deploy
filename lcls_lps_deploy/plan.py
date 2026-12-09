@@ -30,8 +30,8 @@ CONTROLLERS = ("mbrl", "bo", "none")                # a block's controllers: the
                                                     # by controllers=("mbrl", "simplex", "none")
 # Each block's detune per knob (pvs.WRITE's unit), drawn uniformly between these (the policy's knobs scaled together),
 # each knob's sign at random (FACET's rule: a quarter to a half of the default budget)
-DETUNE = {"L1S_A": (0.25, 0.5), "L1S_P": (0.5, 1.0), "L1X_A": (0.25, 0.5), "L1X_P": (0.75, 1.5), "L2_A": (5.0, 10.0),
-          "L2_P": (0.5, 1.0)}
+DETUNE = {"L1S_A": (0.25, 0.5), "L1S_P": (0.25, 0.5), "L1X_A": (0.25, 0.5), "L1X_P": (0.75, 1.5), "L2_A": (5.0, 10.0),
+          "L2_P": (0.25, 0.5)}
 PROPOSALS = 32                                      # per return trial, as at FACET
 HOLD_MINUTES = 30
 RETRIES = 20                                        # holds in a row before a block stops

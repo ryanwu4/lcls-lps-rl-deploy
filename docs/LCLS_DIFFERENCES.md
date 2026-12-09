@@ -206,6 +206,7 @@ Not taken, and why:
 13. **The package name**: DECIDED by Ryan 12-08: `lcls_lps_deploy` (pixi project `lcls-lps-deploy`).
 
 ## Decisions recorded
+- 12-08, Ryan: the session limits, the same for MBRL and BO: phases +-1 deg (L1X +-3 deg; pvs.WRITE's budgets and the console's BUDGET), writes of 0.25 deg (the console's STEP_SCALE 0.5; 1.0 on the phases only when tools/day_check.py calls the day shallow); the return trials' detune a quarter to a half of it (plan.DETUNE); trials are return trials mostly, move-to-target allowed (by hand: a goal recorded at the target state, undo_all(), use_goal(name, controller), run()); 32 proposals a trial, the controllers' order shuffled per block as at FACET; the headline score is BO's mse_fwhm (px), the goal error second.
 - 12-08, Ryan: BO's objective is his existing `mse_fwhm` (open question 7); no Gauss-Newton arm on the machine (it stays in simulation); the policy is chosen in the paired simulation on the machine-like plants, with the flipped-sign plants as a floor.
 - 12-08, Ryan: the peak cut stays at 400, the training data's cut (open question 1).
 - 12-08, Ryan: the package is `lcls_lps_deploy` (pixi project `lcls-lps-deploy`); every `twobunch_deploy` import and call is renamed (open question 13). This is the one deliberate naming difference from FACET.

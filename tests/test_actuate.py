@@ -122,7 +122,7 @@ def test_session_settings(fresh):
         actuate.arm("test", budget={"l1s_phase_deg": 1.0})
     first = actuate.arm("test", budget={"L1S_P": 0.5}, step_scale={"L2_P": 1.5, "L1X_A": 0.3})
     assert first["write"]["L1S_P"] == {"step": 0.5, "budget": 0.5}
-    assert first["write"]["L2_P"] == {"step": pytest.approx(0.75), "budget": 2.0}
+    assert first["write"]["L2_P"] == {"step": pytest.approx(0.75), "budget": pvs.WRITE["L2_P"]["budget"]}
     assert first["write"]["L1X_A"]["step"] == pytest.approx(0.15)
     assert first["step_scale"]["L2_P"] == 1.5 and actuate.state()["write"] == first["write"]
     actuate.move("L2_P", 0.75)

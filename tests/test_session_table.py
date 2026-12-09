@@ -45,18 +45,19 @@ def test_local_paths_and_step_fields(tmp_path):
 
 @needs_lcls
 def test_table_of_a_closed_loop_run(armed, monkeypatch):     # noqa: F811
-    """A run that stops with the budget used up: the episode's start, the run's start, four applied proposals each with
-    its ledger writes, the undecided fifth, and the stop with its reason, in time order; written as CSV."""
+    """A run that stops with the budget used up: the episode's start, the run's start, two applied proposals each with
+    its ledger writes (the 1 deg phase budgets at 0.5 deg a write), the undecided third, and the stop with its reason, in
+    time order; written as CSV."""
     start(monkeypatch, *[fake() for _ in range(6)])
     monkeypatch.setattr(advise.policy(), "act", lambda inputs: np.array([0.0, 1.0, 0.0, 0.0, 0.0, 1.0]))
     advise.run(None)
     day = advise._day()
     rows = session_table.table(day)
-    assert [r["event"] for r in rows] == ["goal", "run started"] + ["proposal"] * 5 + ["run stopped"]
-    proposals = rows[2:7]
-    assert [p["decision"] for p in proposals] == ["applied (unattended)"] * 4 + [None]
-    assert [p["writes"].count("done") for p in proposals] == [2, 2, 2, 2, 0]
-    assert proposals[3]["applied_L1S_A"] == 0.0 and proposals[3]["change_L2_P"] == proposals[3]["applied_L2_P"]
+    assert [r["event"] for r in rows] == ["goal", "run started"] + ["proposal"] * 3 + ["run stopped"]
+    proposals = rows[2:5]
+    assert [p["decision"] for p in proposals] == ["applied (unattended)"] * 2 + [None]
+    assert [p["writes"].count("done") for p in proposals] == [2, 2, 0]
+    assert proposals[1]["applied_L1S_A"] == 0.0 and proposals[1]["change_L2_P"] == proposals[1]["applied_L2_P"]
     assert proposals[0]["time_fwhm_px"] == 40.0 and proposals[0]["goal_time_fwhm_px"] == pytest.approx(42.0)
     assert rows[-1]["detail"] == "the budget used up on every knob"
     monkeypatch.setattr("sys.argv", ["session_table.py", str(day)])          # the command line writes the same rows
