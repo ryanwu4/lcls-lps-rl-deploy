@@ -7,18 +7,19 @@ import json
 import numpy as np
 import pytest
 
-from conftest import BACKGROUND, NOT_SERVED, background, needs_lcls, served, snapshots
+from conftest import BACKGROUND, NOT_NUMBERS, NOT_SERVED, background, needs_lcls, served, snapshots
 from lcls_lps_deploy import pvs, screen, session
 
 
 @needs_lcls
 def test_check_pvs(replay, tmp_path, monkeypatch):
-    """Every PV in pvs.READ answers on the soft IOC but the four XTCAV names it doesn't serve, with the value it
-    serves."""
+    """Every PV in pvs.READ answers on the soft IOC but the four XTCAV names and the four string or array labels it
+    doesn't serve, with the value it serves."""
     monkeypatch.setattr(session, "DATA", tmp_path)
     replay()
     summary = session.check_pvs()
-    assert sorted(summary["missing"]) == sorted(NOT_SERVED) and summary["answered"] == len(pvs.READ) - len(NOT_SERVED)
+    missing = NOT_SERVED + NOT_NUMBERS
+    assert sorted(summary["missing"]) == sorted(missing) and summary["answered"] == len(pvs.READ) - len(missing)
     read = summary["read"]
     assert read[pvs.CAMERA]["elements"] == 1024 * 1024
     values = [served(s) for s in snapshots()]

@@ -3,11 +3,12 @@ with each (conftest.py). They run only where those data are."""
 import json
 import time
 from collections import Counter
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-from conftest import BACKGROUND, NOT_SERVED, TCAV_STAND_IN, background, needs_lcls, served, snapshots
+from conftest import BACKGROUND, LABEL, NOT_SERVED, TCAV_STAND_IN, background, needs_lcls, served, snapshots
 from lcls_lps_deploy import actuate, pvs, screen, session
 
 EVERY_S = 0.25          # the soft IOC publishes at 5 Hz
@@ -50,6 +51,31 @@ def test_step(replay, records):
     assert rec["per_frame"]["rejected"] == [s["rejected"] for s in expected.shots]
     np.testing.assert_allclose(saved["median_kept"], expected.median)
     assert json.loads(open(r.path).read())["valid"]
+    # every frame also in Zihan's notebook format, labelled with the PVs read right after it (pvs.SNAPSHOT)
+    shots = sorted(Path(r.path).parent.joinpath("shots").glob("values_*_data.npy"),
+                   key=lambda f: int(f.name.split("_")[-2]))
+    files = [np.load(f, allow_pickle=True).item() for f in shots]
+    assert len(files) == rec["frames"] and all(np.array_equal(d[pvs.CAMERA], f) for d, f in zip(files, saved["frames"]))
+    assert all(set(d) == {*LABEL, pvs.CAMERA} for d in files)
+    assert set(rec["per_frame"]["label"][0]) == set(LABEL)
+    assert all(min(v[name] for v in values) <= d[name] <= max(v[name] for v in values) for d in files
+               for name in ("ACCL:LI22:1:PDES", "ACCL:LI21:1:L1S_P"))
+
+
+@needs_lcls
+def test_day_check_reads_our_steps(replay, records, monkeypatch):
+    """With the full label (every number pvs.SNAPSHOT names), a step's shot files read in tools/day_check.py as one
+    evaluation with the step's own reading: our records and Zihan's go through the same tools."""
+    import importlib.util
+    from conftest import FULL_LABEL
+    monkeypatch.setattr(pvs, "SNAPSHOT", FULL_LABEL)
+    replay()
+    r = session.step(zihans(), shots=3, every_s=EVERY_S)
+    spec = importlib.util.spec_from_file_location("day_check", Path(__file__).parents[1] / "tools" / "day_check.py")
+    day_check = importlib.util.module_from_spec(spec); spec.loader.exec_module(day_check)
+    rows = day_check.evaluations(Path(r.path).parent / "shots", background())
+    assert len(rows) == 1 and rows[0]["kept"] == r.record["kept"]
+    assert rows[0]["reading"] == pytest.approx(r.record["reading"])
 
 
 @needs_lcls
