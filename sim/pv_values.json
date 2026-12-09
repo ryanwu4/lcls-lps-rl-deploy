@@ -4,7 +4,11 @@
   "TCAV:DMP0:360:0:FB_FAST_AACTCUHBR",
   "TCAV:DMP0:360:0:FB_FAST_PACTCUHBR",
   "TCAV:DMPH:360:0:AACTCUHBR",
-  "TCAV:DMPH:360:0:PACTCUHBR"
+  "TCAV:DMPH:360:0:PACTCUHBR",
+  "OTRS:DMPH:695:Image:TimeStampStr",
+  "OTRS:DMPH:695:RESOLUTION.EGU",
+  "PATT:SYS1:1:NSECHSTBR",
+  "PATT:SYS1:1:SECHSTBR"
  ],
  "pvs": {
   "OTRS:DMPH:695:Image:UniqueId_RBV": {
@@ -209,6 +213,22 @@
   },
   "SIOC:SYS0:ML01:AO971": {
    "value": 48.98678636991343,
+   "from": "2026-03-23"
+  },
+  "CAMR:IN20:186:RESOLUTION": {
+   "value": 9.0,
+   "from": "2026-03-23"
+  },
+  "OTRS:DMPH:695:Image:TimeStamp_RBV": {
+   "value": 1774352993.963423,
+   "from": "2026-03-23"
+  },
+  "CAMR:IN20:186:N_OF_ROW": {
+   "value": 480.0,
+   "from": "2026-03-23"
+  },
+  "CAMR:IN20:186:N_OF_COL": {
+   "value": 640.0,
    "from": "2026-03-23"
   }
  }
