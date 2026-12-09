@@ -13,7 +13,7 @@ from pathlib import Path
 
 from conftest import (DUMP, FEATURES, HANDOFF, LCLS, NOTEBOOK, RAW, RUN, TABLE, background, functions, needs_lcls,
                       needs_sources)
-from twobunch_deploy import bo, controller, pvs, screen
+from lcls_lps_deploy import bo, controller, pvs, screen
 
 S3DF = "/sdf/data/ad/ard/u/zihanzhu/exp/lcls_tuning/"         # the raw shots' prefix, here lcls-mbrl/data/raw
 FOLDERS = {"20251022_LPS_NC_HXR": "2025-10-22", "20260323_LPS_NC_HXR": "2026-03-23", "20250515_LPS_NC_HXR": "2025-05-15"}

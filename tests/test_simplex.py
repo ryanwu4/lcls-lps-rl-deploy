@@ -8,7 +8,7 @@ import pytest
 from conftest import needs_lcls
 from test_actuate import armed, fresh, lines  # noqa: F401 (fixtures)
 from test_advise import clean, fake, start  # noqa: F401 (clean: autouse)
-from twobunch_deploy import actuate, advise, controller, pvs, simplex
+from lcls_lps_deploy import actuate, advise, controller, pvs, simplex
 
 MANIFEST = controller.Policy(advise.POLICY).manifest
 GOAL = {"time_fwhm_px": 40.0, "energy_fwhm_px": 20.0}

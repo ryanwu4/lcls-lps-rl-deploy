@@ -91,7 +91,7 @@ def code_sha256() -> str:
     same value for a checkout.
     """
     h = hashlib.sha256()
-    for f in sorted((REPO / "twobunch_deploy").glob("*.py")):
+    for f in sorted((REPO / "lcls_lps_deploy").glob("*.py")):
         h.update(f.name.encode())
         h.update(f.read_bytes())
     return h.hexdigest()

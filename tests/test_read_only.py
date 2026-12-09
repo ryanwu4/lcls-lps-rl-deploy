@@ -31,7 +31,7 @@ PV_NAME = r"[\"'][A-Z0-9_]+(:[A-Za-z0-9_]+){2,}"
 
 def code_lines():
     """(where, line number, text) for every line of the package and of every notebook code cell."""
-    for f in sorted((REPO / "twobunch_deploy").rglob("*.py")) + sorted(REPO.glob("*.py")):
+    for f in sorted((REPO / "lcls_lps_deploy").rglob("*.py")) + sorted(REPO.glob("*.py")):
         for i, line in enumerate(f.read_text().splitlines(), 1):
             yield f.relative_to(REPO), i, line
     for nb in sorted(REPO.glob("*.ipynb")):
@@ -42,7 +42,7 @@ def code_lines():
 
 
 # actuate.py's write function, and the pattern only it may use
-ACTUATE = Path("twobunch_deploy/actuate.py")
+ACTUATE = Path("lcls_lps_deploy/actuate.py")
 WRITERS = {"put_setpoint": "put"}
 ACTUATE_MAY = (r"\bput\b",)
 
@@ -72,7 +72,7 @@ def test_writes_only_in_actuate_writers():
 
 def test_pv_names_only_in_pvs():
     hits = [f"{where}:{i}: {line.strip()}" for where, i, line in code_lines()
-            if str(where) != "twobunch_deploy/pvs.py" and re.search(PV_NAME, line)]
+            if str(where) != "lcls_lps_deploy/pvs.py" and re.search(PV_NAME, line)]
     assert not hits, "\n".join(hits)
 
 

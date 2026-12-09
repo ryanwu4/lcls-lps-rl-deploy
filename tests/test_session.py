@@ -4,7 +4,7 @@ import re
 import subprocess
 import sys
 
-from twobunch_deploy import session
+from lcls_lps_deploy import session
 
 
 def test_check_env():
@@ -19,7 +19,7 @@ def test_check_env():
 
 def test_check_env_loads_no_channel_access():
     """In a fresh interpreter, so a test that uses Channel Access can't hide a CA call here."""
-    code = "import epics; from twobunch_deploy import session; session.check_env(); print(epics.ca.libca is None)"
+    code = "import epics; from lcls_lps_deploy import session; session.check_env(); print(epics.ca.libca is None)"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                          cwd=session.REPO)
     assert out.stdout.strip() == "True"
@@ -28,7 +28,7 @@ def test_check_env_loads_no_channel_access():
 def test_records_directory(tmp_path):
     """DATA is TWOBUNCH_DATA when set (srv01's shared area), else the repo's data/; check_env records it. In fresh
     interpreters, since DATA is read once at import."""
-    code = "from twobunch_deploy import session; print(session.DATA); print(session.check_env()['data'])"
+    code = "from lcls_lps_deploy import session; print(session.DATA); print(session.check_env()['data'])"
     env = {k: v for k, v in __import__("os").environ.items() if k != "TWOBUNCH_DATA"}
     unset = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                            cwd=session.REPO, env=env)

@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from conftest import N_FRAMES, needs_lcls, snapshots
-from twobunch_deploy import machine, pvs, session
+from lcls_lps_deploy import machine, pvs, session
 
 
 def test_pulse_id_steps():

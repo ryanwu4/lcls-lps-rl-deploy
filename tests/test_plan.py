@@ -11,7 +11,7 @@ import pytest
 from conftest import needs_lcls
 from test_actuate import armed, fresh, lines  # noqa: F401 (fixtures)
 from test_advise import clean, fake, feed  # noqa: F401 (clean: autouse)
-from twobunch_deploy import actuate, advise, bo, machine, plan, pvs, session
+from lcls_lps_deploy import actuate, advise, bo, machine, plan, pvs, session
 
 SETPOINTS = [w["pv"] for w in pvs.WRITE.values()]
 

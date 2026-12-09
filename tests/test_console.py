@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from conftest import BACKGROUND, NOT_SERVED, background, needs_lcls, served, snapshots
-from twobunch_deploy import pvs, screen, session
+from lcls_lps_deploy import pvs, screen, session
 
 
 @needs_lcls

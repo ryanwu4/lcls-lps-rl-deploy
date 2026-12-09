@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from twobunch_deploy import pvs
+from lcls_lps_deploy import pvs
 
 REPO = Path(__file__).resolve().parents[1]
 LCLS = Path(os.environ.get("LCLS_MBRL", REPO.parent / "lcls-mbrl"))
@@ -54,7 +54,7 @@ def episodes_apart(monkeypatch):
     millisecond, and the second then logs into the first's file."""
     import time
 
-    from twobunch_deploy import advise          # here: test_bo_xopt.py runs where pyepics isn't
+    from lcls_lps_deploy import advise          # here: test_bo_xopt.py runs where pyepics isn't
     use_goal = advise.use_goal
 
     def apart(*args, **kwargs):
