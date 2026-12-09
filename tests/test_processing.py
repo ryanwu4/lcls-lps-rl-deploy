@@ -182,7 +182,8 @@ def test_reading_is_the_evaluation_mean_of_ln_widths():
 
 
 def test_shot_cuts_and_checks(monkeypatch):
-    """Each shot's cuts in order (no beam, edge, peak, sum, widths), and the step's checks: kept shots, and in at most
+    """Each shot's cuts in order (no beam, edge, peak, sum, widths; the "sum" beam bright rather than wide, as a beam
+    wide in both would read as noise, BEAM_FREE_RMS), and the step's checks: kept shots, and in at most
     half the frames read, no beam, the beam on an edge, a width at the training cut."""
     bg = np.zeros(screen.SHAPE)
     y, x = np.mgrid[:1024, :1024]
@@ -191,7 +192,7 @@ def test_shot_cuts_and_checks(monkeypatch):
         return (peak * np.exp(-0.5 * (((x - cx) / sx) ** 2 + ((y - cy) / sy) ** 2))).astype(np.int16).ravel()
 
     good, dark = beam(), np.zeros(1024 * 1024, np.int16)
-    cases = {"good": good, "no beam": dark, "edge": beam(cx=2), "peak": beam(peak=300.0), "sum": beam(sx=200, sy=200),
+    cases = {"good": good, "no beam": dark, "edge": beam(cx=2), "peak": beam(peak=300.0), "sum": beam(sx=40, sy=30),
              "size": np.zeros(100, np.int16)}
     got = {name: screen.shot(data, bg)["rejected"] for name, data in cases.items()}
     assert got == {"good": None, "no beam": "no beam", "edge": "edge", "peak": "peak", "sum": "sum", "size": "no beam"}
@@ -209,3 +210,19 @@ def test_shot_cuts_and_checks(monkeypatch):
     read = screen.read_step([dark] * 6, bg, 5)
     assert [k for k, ok in read.checks.items() if not ok] == ["5 shots kept", "beam: peak >= 400 in most frames"]
     assert read.reading is None and read.median is None
+
+
+@needs_lcls
+def test_frames_without_beam_are_no_beam():
+    """Background frames (no beam on the screen) read against a zero background: noise that passes the peak, sum and
+    width cuts (35 of 100 on 2025-03-05 without the rms rule), rejected as "no beam" by BEAM_FREE_RMS; and no kept shot
+    of the replayed 2026-03-23 run comes near it."""
+    frames = sorted((LCLS / "data/raw/20250305_LPS_NC_HXR/Data/lps/bkgrnd").glob("img_*.npy"))
+    if not frames:
+        pytest.skip("no 2025-03-05 background frames here")
+    zero = np.zeros(screen.SHAPE)
+    assert all(screen.shot(np.load(f).astype(float).ravel(), zero)["rejected"] == "no beam" for f in frames)
+    kept = [s for s in (screen.shot(np.asarray(d[pvs.CAMERA], float), background())
+                        for d in (np.load(p, allow_pickle=True).item() for p in sorted(RUN.glob("*_[1-5]_data.npy"))))
+            if s["rejected"] is None]
+    assert kept and max(min(s["widths"]["time_rms_px"], s["widths"]["energy_rms_px"]) for s in kept) < 50
