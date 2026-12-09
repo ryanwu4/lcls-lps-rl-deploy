@@ -63,6 +63,15 @@ def per_knob(prefix: str, kinds: list, values) -> dict:
     return {f"{prefix}_{k}": v for k, v in zip(kinds, values or [None] * len(kinds))}
 
 
+def mse_fwhm(values: dict, goal: dict) -> float | None:
+    """Zihan's mse_fwhm (bo.objective's), the headline score (Ryan 12-08): the px distance of the two FWHMs from the
+    goal's."""
+    try:
+        return float(np.hypot(values["time_fwhm_px"] - goal["time_fwhm_px"], values["energy_fwhm_px"] - goal["energy_fwhm_px"]))
+    except (KeyError, TypeError):
+        return None
+
+
 def table(day: Path) -> list[dict]:
     data = day.parent
     ledger = [{**json.loads(line), "ledger": f.name} for f in sorted(day.glob("ledger_*.jsonl"))
@@ -87,6 +96,7 @@ def table(day: Path) -> list[dict]:
                            armed=e["armed"], decision=d.get("decision"), period_s=e.get("period_s"),
                            **{k: v for k, v in e["values"].items()},
                            **{f"goal_{k}": record.get(k) for k in e["values"]},
+                           mse_fwhm=mse_fwhm(e["values"], record),
                            writes="; ".join(f"{w['kind']} {w['delta']:+.3f} {w['state']} ({w['ledger']} #{w['write']})"
                                             for w in writes), reading=e["reading"],
                            **per_knob("action", kinds, e["action"]), **per_knob("asked", kinds, e["asked"]),

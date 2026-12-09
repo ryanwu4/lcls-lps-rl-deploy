@@ -7,14 +7,15 @@ manifest).
 
 The inputs, in the manifest's order (230 for lcls_smoke_linear_6knob: 6 controls, 4 widths and 2 goals, the step
 setting last):
-- cumulative change: each control's observed change since the episode began (MeV or deg);
+- cumulative change: each control's commanded change since the episode began (MeV or deg; the writes made, as the
+  training env feeds its commanded change);
 - features: the reading's and the goals', each transformed and z-scored as in training;
 - goal error: per goal, (t(reading) - t(goal)) / scale, t the goal's transform;
 - error trend: the goal error's change over the last step (0 at the start);
 - last action: the policy's last output (0 at the start, and after a declined proposal);
 - gain estimate: 0 (only an adapter actuator, which this module refuses, fills it);
 - history: the last (history - 1) steps, oldest first, zeros before the episode began. Each step adds (goal error before
-  the step, the action before the one applied, the step's observed change): training's pairing, kept;
+  the step, the action before the one applied, the step's commanded change): training's pairing, kept;
 - step scale (policies trained with a session step setting): each control's step as a fraction of the manifest's
   action_step, as armed for the session (1 by default).
 """
