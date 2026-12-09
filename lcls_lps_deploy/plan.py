@@ -74,10 +74,14 @@ def block(background, goal: str = "return", shots: int = session.SHOTS, controll
                                block=block_id))
             continue
         with _safe():
+            written = 0
             for kind, d in detune.items():
                 n = int(np.ceil(abs(d) / actuate.state()["write"][kind]["step"] - 1e-9))
                 for _ in range(n):
+                    if written and kind.endswith("_A"):          # one amplitude step at a time (Ryan 12-09)
+                        time.sleep(actuate.AMPLITUDE_PAUSE_S)
                     actuate.move(kind, d / n)
+                    written += 1
             _valid_step(background, shots)
             advise.use_goal(goal, controller)
             log = str(advise._episode["log"])

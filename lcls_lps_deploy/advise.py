@@ -413,13 +413,17 @@ def apply(unattended: bool = False) -> dict:
         raise RuntimeError(f"proposal {p['proposal']} expired ({EXPIRE_S:.0f} s): not applied")
     with actuate.held_interrupt():
         try:
+            written = 0
             for i, (kind, change, step) in enumerate(zip(kinds(), p["change"], p["step"])):
                 if change == 0:
                     continue
                 n = int(np.ceil(abs(change) / step - 1e-9))         # 1 but for a BO or simplex move longer than a step
                 for _ in range(n):
+                    if written and kind.endswith("_A"):              # one amplitude step at a time (Ryan 12-09)
+                        time.sleep(actuate.AMPLITUDE_PAUSE_S)
                     actuate.move(kind, change / n, proposal=p["proposal"])
                     got[i] += change / n
+                    written += 1
         except Exception:
             _decide(p, "failed", got)
             end_episode()
