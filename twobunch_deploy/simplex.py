@@ -1,16 +1,17 @@
-"""Simplex (Nelder-Mead), the backup baseline to extremum seeking (ops, 12-01: it needs no tuning). It has es.py's
-interface, so advise runs it through the same goals, proposals, holds, decisions, logs and run()
-(use_goal(name, controller="simplex")). It is an optimizer, not a tracker: it walks to the goal from where the episode
-starts and then parks on the best point it read (Ryan 12-01), for the return-to-setpoint trials, not for holds.
+"""Simplex (Nelder-Mead), the baseline that needs no tuning (FACET ops, 12-01; Zihan's notebook has Xopt's
+NelderMeadGenerator as an option beside UCB). It has controller.Policy's and controller.Episode's interface, so advise
+runs it through the same goals, proposals, holds, decisions, logs and run() (use_goal(name, controller="simplex")). It
+is an optimizer, not a tracker: it walks to the goal from where the episode starts and then parks on the best point it
+read, for return-to-setpoint trials, not for holds.
 
-The search is Xopt 2.7's NelderMeadGenerator, which is scipy's Nelder-Mead (adaptive coefficients, for two controls
-the standard reflection 1, expansion 2, contraction 0.5 and shrink 0.5) with each point clipped to the bounds; written
+The search is Xopt 2.7's NelderMeadGenerator, which is scipy's Nelder-Mead (adaptive coefficients: for n controls,
+reflection 1, expansion 1 + 2/n, contraction 0.75 - 1/2n, shrink 1 - 1/n) with each point clipped to the bounds; written
 here as a coroutine, one point per proposal:
-- the point: each control's net move divided by the session's budget, so the bounds [-1, 1] are the box
-  the runner clips to;
+- the point: each control's net move divided by the session's budget, so the bounds [-1, 1] are the box the runner
+  clips to;
 - the first simplex: the episode's start and that start moved by one policy step (the session's step) in each control
   in turn, towards +1 unless that leaves the box (Ryan 12-01); the start's reading is its first point's cost;
-- the cost: ES's, the goal part of the MBRL policy's training reward from the same reading.
+- the cost: the goal part of the policy's training reward from the same reading (cost()).
 
 A move to the next point may be longer than one write allows: advise.apply() makes it in several writes, each within
 the session's step, under the one proposal's number (Ryan 12-01). The simplex reads a cost only at a point the beam has
@@ -22,13 +23,19 @@ from __future__ import annotations
 
 import numpy as np
 
-from . import es
+from .controller import transform
 
 SETTINGS = {"first_simplex_steps": 1.0,     # the first simplex's edges, in the session's steps (Ryan 12-01)
             "converged_steps": 0.25}        # every point within this of the best, in steps per control: park there
-REACHED_DEG = 0.02 + 1e-9                   # a point counts as reached when each control is this close, and a closer
-                                            # control isn't moved (advise's L2 dead zone, MIN_L2_MOVE: a smaller L2
-                                            # change isn't written)
+REACHED = 1e-6                              # a point counts as reached when each control is this close (MeV or deg);
+                                            # a closer control isn't moved
+
+
+def cost(reading: dict, goal: dict, goals: list) -> float:
+    """The goal part of the training reward (lcls_rl/env.py): the sum over the manifest's `goals` of
+    |t(reading) - t(goal)| / scale, t the goal's transform."""
+    return float(sum(abs(transform(reading[g["key"]], g["transform"]) - transform(goal[g["key"]], g["transform"]))
+                     / g["scale"] for g in goals))
 
 
 def nelder_mead(simplex: np.ndarray, state: dict, low: float = -1.0, high: float = 1.0):
@@ -74,8 +81,8 @@ def nelder_mead(simplex: np.ndarray, state: dict, low: float = -1.0, high: float
 
 class Policy:
     """The simplex's rule: act(inputs) gives each control's action, the change to the point the simplex asks for over
-    the session's step (it may exceed 1: several writes). `manifest`: the MBRL policy's, for its controls, action steps
-    and goals; `budget`: the session's budget per control (deg), the box the simplex moves in."""
+    the session's step (it may exceed 1: several writes). `manifest`: the policy's, for its controls, action steps
+    and goals; `budget`: the session's budget per control, the box the simplex moves in."""
 
     def __init__(self, manifest: dict, budget, settings: dict | None = None):
         self.name = "simplex"
@@ -83,21 +90,34 @@ class Policy:
         self.budget = np.asarray(budget, float)
         self.manifest = {"name": self.name, "controls": manifest["controls"], "action_step": manifest["action_step"],
                          "goals": manifest["goals"], "blocks": [{"name": "simplex_state"}], "settings": self.settings,
-                         "weights": es.WEIGHTS, "budget": self.budget.tolist()}
+                         "budget": self.budget.tolist()}
 
     def act(self, inputs: np.ndarray) -> np.ndarray:
-        """inputs (Episode.inputs()): the normalised position (2), the point asked for (2), the session's step (2)."""
-        p, target, step = inputs[:2], inputs[2:4], inputs[4:6]
+        """inputs (Episode.inputs()): the normalised position, the point asked for, the session's step (n each)."""
+        n = len(self.budget)
+        p, target, step = inputs[:n], inputs[n:2 * n], inputs[2 * n:3 * n]
         return (target - p) * self.budget / step
 
 
-class Episode(es.Episode):
-    """The simplex's state for one episode, with es.Episode's interface and cost: the net move from where the session
-    was armed (`net` at the start), the point asked for, the readings advanced on, the latest reading's cost."""
+class Episode:
+    """The simplex's state for one episode, with controller.Episode's interface: the net move from where the session
+    was armed (`net` at the start), the point asked for, the readings advanced on, the latest reading's cost.
+    `step_scale`: the session's step setting, which only sets the per-write limit and the first simplex."""
+
+    scaled = False                          # no step-setting input
+    over = False                            # no episode length: the simplex isn't restarted
 
     def __init__(self, policy: Policy, goal: dict, reading: dict, step_scale=None, net=None):
-        super().__init__(policy, goal, reading, step_scale, net)
+        n = len(policy.manifest["controls"])
+        self.policy, self.goal, self.steps = policy, dict(goal), 0
+        self.step_scale = np.ones(n) if step_scale is None else np.asarray(step_scale, float)
+        self.step = np.asarray(policy.manifest["action_step"], float) * self.step_scale     # the session's step
+        self.net = np.zeros(n) if net is None else np.asarray(net, float)
+        self.cost = self._cost(reading)
         self._start()
+
+    def _cost(self, reading: dict) -> float:
+        return cost(reading, self.goal, self.policy.manifest["goals"])
 
     def _start(self) -> None:
         """A new simplex from the current position, its first point read at once (the latest reading's cost)."""
@@ -114,19 +134,19 @@ class Episode(es.Episode):
         self.target = self._search.send(self.cost)
 
     def inputs(self) -> np.ndarray:
-        """The position, the point asked for (a control already within REACHED_DEG of it asks for no move, so a parked
+        """The position, the point asked for (a control already within REACHED of it asks for no move, so a parked
         simplex never writes rounding errors), the session's step."""
         p = self.net / self.policy.budget
-        there = np.abs(self.net - self.target * self.policy.budget) <= REACHED_DEG
+        there = np.abs(self.net - self.target * self.policy.budget) <= REACHED
         return np.concatenate([p, np.where(there, p, self.target), self.step])
 
     def advance(self, action: np.ndarray, change: np.ndarray, reading: dict) -> None:
-        """The step's action (or 0 if declined), the change it made (deg, as written) and the reading after it. Only a
+        """The step's action (or 0 if declined), the change it made (as written) and the reading after it. Only a
         reading at the point asked for is the simplex's next cost; then it parks if it has converged."""
         self.net = self.net + np.asarray(change, float)
         self.cost = self._cost(reading)
         self.steps += 1
-        reached = np.all(np.abs(self.net - self.target * self.policy.budget) <= REACHED_DEG)
+        reached = np.all(np.abs(self.net - self.target * self.policy.budget) <= REACHED)
         if reached and not self.parked:
             self.target = self._search.send(self.cost)
             spread = np.abs(self.state["sim"] - self.state["sim"][0]) * self.policy.budget / self.step

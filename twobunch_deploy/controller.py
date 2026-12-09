@@ -1,12 +1,13 @@
-"""The policy and its inputs, built as its training env built them (twobunch-s2e-rl, DeltaControlEnvV4 and V5).
-numpy only; no PV access.
+"""The policy and its inputs, built as its training env built them (lcls-mbrl lcls_rl/env.py, LclsDeltaEnv, with
+FACET's DeltaControlEnvV5 semantics). numpy only; no PV access.
 
-A policy is exported by twobunch-s2e-rl's deploy_export to policies/<name>/: policy.json (the manifest: the input
-layout, its normalisers and the action steps), weights.npz, and the reference data the tests check this module
-against.
+A policy is exported to policies/<name>/: policy.json (the manifest: the input layout, its normalisers and the action
+steps), weights.npz, and the reference data the tests check this module against (docs/LCLS_DIFFERENCES.md, the
+manifest).
 
-The inputs, in the manifest's order (106 for nf_screen_full_s0: 4 features, and the step setting last):
-- cumulative change: each control's observed change since the episode began (deg);
+The inputs, in the manifest's order (230 for lcls_smoke_linear_6knob: 6 controls, 4 widths and 2 goals, the step
+setting last):
+- cumulative change: each control's observed change since the episode began (MeV or deg);
 - features: the reading's and the goals', each transformed and z-scored as in training;
 - goal error: per goal, (t(reading) - t(goal)) / scale, t the goal's transform;
 - error trend: the goal error's change over the last step (0 at the start);
@@ -27,8 +28,8 @@ import numpy as np
 POLICIES = Path(__file__).resolve().parents[1] / "policies"
 BLOCKS = ["cumulative_change", "features", "goal_error", "error_trend", "last_action", "gain_estimate", "history"]
 STEP_SCALE = "step_scale"           # an optional last block
-# the exporter's reading columns; a policy takes the ones its features name
-READING = ("bunch_spacing", "drive_sigma_z", "drive_charge_fraction", "screen_valid_deployed")
+# the reading's widths (px of the processed crop, screen.read_step); a policy takes the ones its features name
+READING = ("time_fwhm_px", "energy_fwhm_px", "time_rms_px", "energy_rms_px")
 
 
 def transform(value: float, name: str) -> float:

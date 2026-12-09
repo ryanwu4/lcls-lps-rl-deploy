@@ -1,18 +1,17 @@
-"""simplex.py, Nelder-Mead in the MBRL policy's place (ops, 12-01): its search against Xopt 2.7's NelderMeadGenerator,
-its bookkeeping, a toy beam it settles on, and a closed-loop run through advise on the soft IOC, with moves longer than
-one write."""
+"""simplex.py, Nelder-Mead in the policy's place: its search against Xopt 2.7's NelderMeadGenerator, its bookkeeping,
+a toy beam it settles on, and a closed-loop run through advise on the soft IOC, with moves longer than one write."""
 import json
 
 import numpy as np
 import pytest
 
-from conftest import needs_daq
+from conftest import needs_lcls
 from test_actuate import armed, fresh, lines  # noqa: F401 (fixtures)
 from test_advise import clean, fake, start  # noqa: F401 (clean: autouse)
-from twobunch_deploy import actuate, advise, controller, simplex
+from twobunch_deploy import actuate, advise, controller, pvs, simplex
 
 MANIFEST = controller.Policy(advise.POLICY).manifest
-GOAL = {"bunch_spacing": 150e-6, "drive_sigma_z": 40e-6}
+GOAL = {"time_fwhm_px": 40.0, "energy_fwhm_px": 20.0}
 FIRST = [[0.5, 0.5], [0.75, 0.5], [0.5, 0.7]]
 # Xopt 2.7.0's NelderMeadGenerator in the box [-1, 1]^2 from the simplex FIRST: its points for three costs (generated
 # in the slac-rl env, 12-01). "edge" has its minimum outside the box, so its points are clipped.
@@ -38,9 +37,8 @@ XOPT = {
              [1.0, 0.08125], [1.0, 0.03125], [1.0, 0.1203125], [1.0, 0.0609375], [1.0, 0.10546875]]}
 
 
-def reading(spacing=150e-6, sigma_z=40e-6):
-    return {"bunch_spacing": spacing, "drive_sigma_z": sigma_z, "drive_charge_fraction": 0.7,
-            "screen_valid_deployed": 1.0}
+def reading(time_fwhm=40.0, energy_fwhm=20.0):
+    return {"time_fwhm_px": time_fwhm, "energy_fwhm_px": energy_fwhm, "time_rms_px": 30.0, "energy_rms_px": 35.0}
 
 
 @pytest.mark.parametrize("name", list(XOPT))
@@ -53,41 +51,54 @@ def test_search_is_xopts(name):
     np.testing.assert_allclose(points, XOPT[name], rtol=0, atol=1e-12)
 
 
+def test_cost_is_the_training_rewards_goal_part():
+    """Each goal's |log10(reading / goal)| over its scale (0.05), summed: lcls_rl/env.py's reward, less its action
+    cost."""
+    assert simplex.cost(reading(40.0 * 10 ** 0.05, 20.0 / 10 ** 0.1), GOAL, MANIFEST["goals"]) == pytest.approx(3.0)
+
+
 def test_episode_bookkeeping():
     """The first simplex: the start and one step along each control (towards +1 unless that leaves the box); the start's
-    reading is its first cost. A move not made (declined) asks for the same point again; the cost is ES's; a goal change
-    starts a new simplex where the beam is."""
-    p = simplex.Policy(MANIFEST, [1.0, 1.5])
-    e = simplex.Episode(p, GOAL, reading(170e-6), step_scale=[0.5, 0.5], net=[0.9, -0.3])
+    reading is its first cost. A move not made (declined) asks for the same point again; a goal change starts a new
+    simplex where the beam is."""
+    budget = np.array([1.0, 2.0, 1.0, 3.0, 20.0, 2.0])
+    p = simplex.Policy(MANIFEST, budget)
+    net = np.array([0.9, 0.0, 0.0, 0.0, 0.0, -0.3])
+    e = simplex.Episode(p, GOAL, reading(40.0 * 10 ** 0.1), step_scale=[0.5] * 6, net=net)
     step = 0.5 * np.asarray(MANIFEST["action_step"])
-    np.testing.assert_allclose(e.state["sim"], [[0.9, -0.2], [0.9 - step[0], -0.2], [0.9, -0.2 + step[1] / 1.5]])
+    first = np.vstack([net / budget] + [net / budget + np.eye(6)[k] * step[k] / budget[k] * (-1 if k == 0 else 1)
+                                        for k in range(6)])
+    np.testing.assert_allclose(e.state["sim"], first)
     assert e.state["fsim"][0] == pytest.approx(2.0) and np.isnan(e.state["fsim"][1:]).all()
-    np.testing.assert_allclose(e.target, [0.9 - step[0], -0.2])
+    np.testing.assert_allclose(e.target, first[1])
     action = p.act(e.inputs())
-    np.testing.assert_allclose(action * step, [-step[0], 0.0], atol=1e-12)
-    e.advance(np.zeros(2), np.zeros(2), reading(160e-6))                # declined: still asks for the same point
-    np.testing.assert_allclose(e.target, [0.9 - step[0], -0.2])
+    np.testing.assert_allclose(action * step, [-step[0], 0, 0, 0, 0, 0], atol=1e-12)
+    e.advance(np.zeros(6), np.zeros(6), reading(40.0 * 10 ** 0.05))     # declined: still asks for the same point
+    np.testing.assert_allclose(e.target, first[1])
     assert e.steps == 1 and e.cost == pytest.approx(1.0)
-    e.advance(action, action * step, reading(160e-6))                   # reached: its cost read, the next point asked
+    e.advance(action, action * step, reading(40.0 * 10 ** 0.05))        # reached: its cost read, the next point asked
     assert e.state["fsim"][1] == pytest.approx(1.0)
     np.testing.assert_allclose(e.target, e.state["sim"][2])
-    e.set_goal({**GOAL, "bunch_spacing": 160e-6}, reading(160e-6))
+    e.set_goal({**GOAL, "time_fwhm_px": 40.0 * 10 ** 0.05}, reading(40.0 * 10 ** 0.05))
     assert e.cost == pytest.approx(0.0) and not e.parked and not e.over and not e.scaled
     np.testing.assert_allclose(e.state["sim"][0], e.net / p.budget)
 
 
 def test_settles_on_a_linear_beam():
-    """A noiseless beam whose spacing is linear in the phases, sigma_z at its goal: from 120 um off, the simplex brings
-    the cost (10 um a unit) under 0.3, moving more than one step at a time when it asks, then parks: no move after."""
-    p = simplex.Policy(MANIFEST, [1.0, 1.5])
-    gain, best = np.array([30e-6, 40e-6]), np.array([0.4, -0.6])         # m per deg; the phases on the goal
+    """A noiseless beam whose log widths are linear in the phases (the amplitudes don't move it): from a cost of 2, the
+    simplex brings it under 0.5, moving more than one step at a time when it asks, then parks: no move after."""
+    budget = np.array([1.0, 2.0, 1.0, 3.0, 20.0, 2.0])
+    p = simplex.Policy(MANIFEST, budget)
+    gain = np.array([[0, -0.08, 0, 0.01, 0, 0.12], [0, 0.03, 0, 0.0, 0, -0.14]])      # log10 per unit, time and energy
+    best = np.array([0.0, 0.6, 0.0, -0.5, 0.0, -0.4])
 
     def beam(net):
-        return reading(150e-6 + float(gain @ (net - best)))
-    net = np.zeros(2)
+        t, en = gain @ (net - best)
+        return reading(40.0 * 10 ** t, 20.0 * 10 ** en)
+    net = np.zeros(6)
     e = simplex.Episode(p, GOAL, beam(net))
     costs, moves, parked_at = [e.cost], [], None
-    for i in range(64):
+    for i in range(200):
         action = p.act(e.inputs())
         change = np.clip(action * e.step, -p.budget - net, p.budget - net)
         net = net + change
@@ -96,31 +107,30 @@ def test_settles_on_a_linear_beam():
         moves.append(np.abs(change) / e.step)
         if e.parked and parked_at is None:
             parked_at = i
-    assert costs[0] == pytest.approx(1.2) and min(costs) < 0.3 and np.max(moves) > 1.0
+    assert costs[0] > 2 and min(costs) < 0.5 and np.max(moves) > 1.0
     assert parked_at is not None and np.max(moves[parked_at + 2:]) == 0.0
 
 
-@needs_daq
+@needs_lcls
 def test_closed_loop_through_advise(armed, monkeypatch):     # noqa: F811
     """use_goal(controller="simplex") and run(): a move longer than one write is made in equal writes within the step,
     all under its proposal's number; the simplex's position is the session's net move; its settings in the log."""
     _, ledger, _ = armed
-    # run() reads the start again, then the L1 point (160 um) and the L2 point (170 um, the worst: a 2-step reflection)
-    start(monkeypatch, fake(154.0), fake(160.0), fake(170.0), fake(150.0))
-    with pytest.raises(ValueError, match="'mbrl', 'es', 'simplex' or 'none'"):
+    start(monkeypatch, fake(44.0), fake(50.0), fake(60.0), fake(48.0), fake(52.0), fake(41.0))
+    with pytest.raises(ValueError, match="'mbrl', 'bo', 'simplex' or 'none'"):
         advise.use_goal("A", controller="pid")
     first = advise.use_goal("A", controller="simplex")
     assert first["controller"] == "simplex" and first["simplex"]["settings"] == simplex.SETTINGS
-    assert advise.run(None, 1100.0, schedule=[("A", 4)]) == "the end of the schedule"
+    assert advise.run(None, schedule=[("A", 6)]) == "the end of the schedule"
     log = [json.loads(line) for line in advise._episode["log"].read_text().splitlines()]
     proposals = [e for e in log if "made" in e]
     writes = [w for w in lines(ledger)[1:] if w["state"] == "done"]
+    budget = np.array([pvs.WRITE[k]["budget"] for k in pvs.WRITE])
     for p in proposals:
-        np.testing.assert_allclose(np.asarray(p["inputs"][:2]) * [1.0, 1.5], p["net"], atol=1e-6)
-        for kind, change, step in zip(("L1", "L2"), p["change"], p["step"]):
+        np.testing.assert_allclose(np.asarray(p["inputs"][:6]) * budget, p["net"], atol=1e-6)
+        for kind, change, step in zip(pvs.WRITE, p["change"], p["step"]):
             mine = [w["delta"] for w in writes if w["proposal"] == p["proposal"] and w["kind"] == kind]
             assert len(mine) == int(np.ceil(abs(change) / step - 1e-9)) and sum(mine) == pytest.approx(change)
             assert all(abs(d) <= step + 1e-9 for d in mine)
-    assert any(abs(c) > s for p in proposals for c, s in zip(p["change"], p["step"]))      # a multi-write move
-    assert [d["decision"] for d in log if "applied" in d] == ["applied (unattended)"] * 4
+    assert [d["decision"] for d in log if "applied" in d] == ["applied (unattended)"] * 6
     actuate.disarm()

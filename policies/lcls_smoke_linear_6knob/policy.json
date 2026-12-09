@@ -1,0 +1,175 @@
+{
+ "name": "rl_smoke_linear",
+ "source": {
+  "logdir": "/home/rwu4/.claude/jobs/acaab7a3/tmp/rl_smoke_linear",
+  "checkpoint": "final_policy.pt"
+ },
+ "exported": {
+  "time": "2026-12-08T03:58:14-08:00",
+  "exporter_git_hash": null,
+  "torch": "2.11.0+cu130"
+ },
+ "controls": [
+  "l1s_amp_mev",
+  "l1s_phase_deg",
+  "l1x_amp_mev",
+  "l1x_phase_deg",
+  "l2_amp_mev",
+  "l2_phase_deg"
+ ],
+ "action_step": [
+  0.5,
+  0.5,
+  0.5,
+  0.5,
+  5.0,
+  0.5
+ ],
+ "actuators": [
+  "direct",
+  "direct",
+  "direct",
+  "direct",
+  "direct",
+  "direct"
+ ],
+ "blocks": [
+  {
+   "name": "cumulative_change",
+   "size": 6
+  },
+  {
+   "name": "features",
+   "size": 6
+  },
+  {
+   "name": "goal_error",
+   "size": 2
+  },
+  {
+   "name": "error_trend",
+   "size": 2
+  },
+  {
+   "name": "last_action",
+   "size": 6
+  },
+  {
+   "name": "gain_estimate",
+   "size": 6
+  },
+  {
+   "name": "history",
+   "size": 196
+  },
+  {
+   "name": "step_scale",
+   "size": 6
+  }
+ ],
+ "inputs": 230,
+ "features": [
+  {
+   "key": "time_fwhm_px",
+   "transform": "log10",
+   "mean": 1.6342104890219449,
+   "std": 0.21913982763988335
+  },
+  {
+   "key": "energy_fwhm_px",
+   "transform": "log10",
+   "mean": 1.3532146115705943,
+   "std": 0.17920457567405276
+  },
+  {
+   "key": "time_rms_px",
+   "transform": "log10",
+   "mean": 1.5031104112924447,
+   "std": 0.14560787055292163
+  },
+  {
+   "key": "energy_rms_px",
+   "transform": "log10",
+   "mean": 1.5578438292869494,
+   "std": 0.14152769636239573
+  },
+  {
+   "key": "time_fwhm_px_goal",
+   "transform": "log10",
+   "mean": 1.6342104890219449,
+   "std": 0.21913982763988335
+  },
+  {
+   "key": "energy_fwhm_px_goal",
+   "transform": "log10",
+   "mean": 1.3532146115705943,
+   "std": 0.17920457567405276
+  }
+ ],
+ "goals": [
+  {
+   "key": "time_fwhm_px",
+   "goal_key": "time_fwhm_px_goal",
+   "transform": "log10",
+   "scale": 0.05
+  },
+  {
+   "key": "energy_fwhm_px",
+   "goal_key": "energy_fwhm_px_goal",
+   "transform": "log10",
+   "scale": 0.05
+  }
+ ],
+ "history": 15,
+ "episode_length": 20,
+ "network": [
+  {
+   "type": "linear",
+   "weight": "w0",
+   "bias": "b0"
+  },
+  {
+   "type": "elu"
+  },
+  {
+   "type": "layernorm",
+   "weight": "w2",
+   "bias": "b2",
+   "eps": 1e-05
+  },
+  {
+   "type": "linear",
+   "weight": "w3",
+   "bias": "b3"
+  },
+  {
+   "type": "elu"
+  },
+  {
+   "type": "layernorm",
+   "weight": "w5",
+   "bias": "b5",
+   "eps": 1e-05
+  },
+  {
+   "type": "linear",
+   "weight": "w6",
+   "bias": "b6"
+  },
+  {
+   "type": "tanh"
+  }
+ ],
+ "env": {
+  "plant": "linear",
+  "controls": [
+   "l1s_amp_mev",
+   "l1s_phase_deg",
+   "l1x_amp_mev",
+   "l1x_phase_deg",
+   "l2_amp_mev",
+   "l2_phase_deg"
+  ],
+  "episode_length": 20
+ }
+}

@@ -6,16 +6,16 @@ nothing to the machine; it saves only its own figures and table, under <day>_V2/
                      WINDOW_HOURS; saves each finished trial's figures and the table
   status()           armed or not and by whom, our net move, the running trial and its progress, the last step
   trials(...)        the plan's trials, and the one running, with their proposals (plan and episode logs)
-  table(...)         one row per trial: its score (mean spacing error), the fraction within 10 um, holds, clips, ...
-  convergence(...)   spacing and sigma_z error, goal cost and net moves against proposal number: one line per trial,
+  table(...)         one row per trial: its score (mean goal cost), the fraction within WITHIN_COST, holds, clips, ...
+  convergence(...)   each goal's error, the goal cost and the net moves against proposal number: one line per trial,
                      the latest block bold, each controller's median
-  blocks(...)        each block's trials joined, against the deploy simulation's expected ranges
-  hold_series(t)     a hold or a watch against time, with the charge, the L2 klystron phases and ops' PREQ moves
-  health(...)        charge, bunch lengths, L1 and L2 phases, step validity and period over the session
+  blocks(...)        each block's trials joined, with the paired differences to MBRL
+  hold_series(t)     a hold or a watch against time, with the charge and ops' moves of an external knob
+  health(...)        charge, bunch lengths, RF readbacks, step validity and period over the session
   latest_step()      the newest step's figure (viz.step)
 
-A return trial is scored as the deploy simulation scored them: the mean spacing error over its proposals' readings,
-and the fraction of them within 10 um.
+A return trial is scored by the goal cost (simplex.cost, the training reward's goal part) of its proposals' readings:
+its mean, and the fraction of them within WITHIN_COST.
 """
 from __future__ import annotations
 
@@ -27,20 +27,15 @@ from pathlib import Path
 
 import numpy as np
 
-from . import advise, controller, es, machine, pvs, session
+from . import advise, machine, pvs, session, simplex
 
-CONTROLLERS = ("mbrl", "es", "simplex", "none")
-COLOURS = {"mbrl": "C0", "es": "C3", "simplex": "C2", "none": "0.45"}
-PANELS = {"spacing": "spacing error (um)", "sigma_z": "drive sigma_z error (um)", "cost": "goal cost",
-          "L1": "net L1 move (deg)", "L2": "net L2 move (deg)"}
-# The deploy simulation's return trials (twobunch-s2e-rl es_protocol_sim: default budget, 0.5 / 0.75 deg detunes, the
-# trained delays, seed 5151), scored as score() scores a trial: the mean spacing error of the readings its 32 proposals
-# were made on (the detuned start, then the readings after writes 1-31), phase noise included; the range over the
-# four detune directions (um).
-EXPECTED = {"mbrl": (15.9, 19.8), "es": (23.1, 42.9), "none": (28.9, 63.4)}
-WITHIN_UM = 10.0
+CONTROLLERS = ("mbrl", "bo", "simplex", "none")
+COLOURS = {"mbrl": "C0", "bo": "C3", "simplex": "C2", "none": "0.45"}
+# A flight simulation's expected score range per controller, shaded in blocks(); none yet for LCLS
+EXPECTED: dict = {}
+WITHIN_COST = 1.0           # a reading within this goal cost (each goal 0.05 in log10, about 12 %, at its scale)
 WINDOW_HOURS = 12           # the views' default window: a night shift stays in view across midnight (12-04)
-NC_PER_ELECTRON = 1.602176634e-10
+PC_PER_ELECTRON = 1.602176634e-7
 
 _steps: dict = {}           # step records read so far, by path (they don't change once written)
 
@@ -101,11 +96,14 @@ def _step(path: str) -> dict | None:
     return _steps[p]
 
 
-def _cost(values: dict, goal: dict) -> float:
-    """The training reward's goal term, as ES minimises it (es.py)."""
-    return float(sum(es.WEIGHTS[g["key"]] * abs(controller.transform(values[g["key"]], g["transform"])
-                                                - controller.transform(goal[g["key"]], g["transform"])) / g["scale"]
-                     for g in advise.policy().manifest["goals"]))
+def _goals() -> list:
+    return advise.policy().manifest["goals"]
+
+
+def _panels() -> dict:
+    """The convergence panels: each goal's error, the goal cost, each knob's net move."""
+    return {**{g["key"]: f"{g['key']} error (%)" for g in _goals()}, "cost": "goal cost",
+            **{k: f"net {k} move ({pvs.WRITE[k]['unit']})" for k in advise.kinds()}}
 
 
 def _episode(path: Path) -> dict:
@@ -113,6 +111,7 @@ def _episode(path: Path) -> dict:
     entries = _jsonl(path)
     first = entries[0] if entries else {}
     goal = first.get("goal_record", {})
+    kinds = first.get("kinds", advise.kinds())
     proposals, holds, runs, alerts, decided = [], [], [], 0, {}
     for e in entries[1:]:
         if "goal_change" in e:
@@ -121,13 +120,12 @@ def _episode(path: Path) -> dict:
             v = e["values"]
             proposals.append({
                 "n": e["proposal"], "t": datetime.datetime.fromisoformat(e["time"]), "reading": e["reading"],
-                "spacing_um": 1e6 * v["bunch_spacing"], "sigma_z_um": 1e6 * v["drive_sigma_z"],
-                "spacing": 1e6 * abs(v["bunch_spacing"] - goal["bunch_spacing"]),
-                "sigma_z": 1e6 * abs(v["drive_sigma_z"] - goal["drive_sigma_z"]), "cost": _cost(v, goal),
-                "L1": e["net"][0], "L2": e["net"][1], "change": e["change"], "asked": e["asked"],
-                "clipped": any(abs(c - a) > 1e-9 for c, a in zip(e["change"], e["asked"])),
-                "period_s": e.get("period_s"), "external": e.get("external") or {}, "armed": e.get("armed"),
-                "goal_spacing_um": 1e6 * goal["bunch_spacing"], "goal_sigma_z_um": 1e6 * goal["drive_sigma_z"]})
+                **{f"{g['key']}_px": v[g["key"]] for g in _goals()},
+                **{f"goal_{g['key']}_px": goal[g["key"]] for g in _goals()},
+                **{g["key"]: 100 * abs(v[g["key"]] / goal[g["key"]] - 1) for g in _goals()},
+                "cost": simplex.cost(v, goal, _goals()), **dict(zip(kinds, e["net"])), "change": e["change"],
+                "asked": e["asked"], "clipped": any(abs(c - a) > 1e-9 for c, a in zip(e["change"], e["asked"])),
+                "period_s": e.get("period_s"), "external": e.get("external") or {}, "armed": e.get("armed")})
         elif "decision" in e and "proposal" in e:
             decided[e["proposal"]] = e["decision"]
         elif "held" in e:
@@ -140,6 +138,7 @@ def _episode(path: Path) -> dict:
     for p in proposals:
         p["decision"] = decided.get(p["n"])
     return {"controller": first.get("controller"), "goal": first.get("goal"), "goal_record": first.get("goal_record"),
+            "kinds": kinds,
             "start": datetime.datetime.fromisoformat(first["time"]) if "time" in first else None,
             "proposals": proposals, "holds": holds, "alerts": alerts, "runs": runs}
 
@@ -193,16 +192,15 @@ def _running(start: datetime.datetime, logged: set) -> dict | None:
 # --- tables -------------------------------------------------------------------------------------------------------
 
 def score(trial: dict) -> dict:
-    """A trial's numbers: the mean spacing error over its proposals' readings (the deploy simulation's score), the
-    fraction within 10 um, the first reading's error, mean sigma_z error, holds, alerts, clipped proposals, median
-    step period."""
+    """A trial's numbers: the mean goal cost over its proposals' readings, the fraction within WITHIN_COST, the first
+    reading's cost, each goal's mean error (%), holds, alerts, clipped proposals, median step period."""
     p = trial["proposals"]
-    spacing = np.array([q["spacing"] for q in p])
+    cost = np.array([q["cost"] for q in p])
     periods = [q["period_s"] for q in p if q["period_s"]]
-    return {"proposals": len(p), "start_um": float(spacing[0]) if len(p) else None,
-            "mean_um": float(spacing.mean()) if len(p) else None,
-            "within_10um": float(np.mean(spacing <= WITHIN_UM)) if len(p) else None,
-            "sigma_z_um": float(np.mean([q["sigma_z"] for q in p])) if len(p) else None,
+    return {"proposals": len(p), "start": float(cost[0]) if len(p) else None,
+            "mean": float(cost.mean()) if len(p) else None,
+            "within": float(np.mean(cost <= WITHIN_COST)) if len(p) else None,
+            **{f"{g['key']}_pct": float(np.mean([q[g["key"]] for q in p])) if len(p) else None for g in _goals()},
             "holds": len(trial["holds"]), "alerts": trial["alerts"], "clipped": sum(q["clipped"] for q in p),
             "period_s": float(np.median(periods)) if periods else None}
 
@@ -215,7 +213,7 @@ def table(trial_list: list[dict] | None = None, since=None, path: Path | None = 
         d = t.get("detune") or {}
         rows.append({"time": t["time"].strftime("%m-%d %H:%M") if t["time"] else "", "kind": t["kind"],
                      "controller": t["controller"], "goal": t["goal"], "block": t.get("block") or "",
-                     "detune_L1": d.get("L1"), "detune_L2": d.get("L2"), **score(t),
+                     "detune": " ".join(f"{k} {v:+.2f}" for k, v in d.items()), **score(t),
                      "stop": "running" if t["running"] else t["stop"]})
     if path is not None:
         with open(path, "w", newline="") as f:
@@ -224,14 +222,13 @@ def table(trial_list: list[dict] | None = None, since=None, path: Path | None = 
             w.writerows(rows)
     if not show:
         return rows
-    print(f"{'time':11} {'kind':6} {'ctrl':7} {'goal':8} {'detune L1/L2':14} {'n':>3} {'start':>6} {'mean':>6} "
-          f"{'<=10um':>6} {'holds':>5} {'clip':>4} {'period':>6}  stop")
+    print(f"{'time':11} {'kind':6} {'ctrl':7} {'goal':8} {'n':>3} {'start':>6} {'mean':>6} {'within':>6} "
+          f"{'holds':>5} {'clip':>4} {'period':>6}  stop; detune")
     for r in rows:
-        det = "" if r["detune_L1"] is None else f"{r['detune_L1']:+.2f}/{r['detune_L2']:+.2f}"
         num = lambda v, f: "" if v is None else format(v, f)   # noqa: E731
-        print(f"{r['time']:11} {r['kind']:6} {r['controller']:7} {str(r['goal'])[:8]:8} {det:14} {r['proposals']:3d} "
-              f"{num(r['start_um'], '6.1f')} {num(r['mean_um'], '6.1f')} {num(r['within_10um'], '6.2f')} "
-              f"{r['holds']:5d} {r['clipped']:4d} {num(r['period_s'], '6.1f')}  {r['stop']}")
+        print(f"{r['time']:11} {r['kind']:6} {r['controller']:7} {str(r['goal'])[:8]:8} {r['proposals']:3d} "
+              f"{num(r['start'], '6.2f')} {num(r['mean'], '6.2f')} {num(r['within'], '6.2f')} "
+              f"{r['holds']:5d} {r['clipped']:4d} {num(r['period_s'], '6.1f')}  {r['stop']}; {r['detune']}")
     return rows
 
 
@@ -255,24 +252,26 @@ def _latest_block(trial_list: list[dict]) -> set:
     return bold
 
 
-def convergence(trial_list: list[dict] | None = None, show=("spacing", "sigma_z", "cost", "moves"), since=None,
-                controller=None, goal=None):
-    """Each trial's errors, goal cost and net moves against proposal number: the return trials of the last
+def convergence(trial_list: list[dict] | None = None, show=("goals", "cost", "moves"), since=None, controller=None,
+                goal=None):
+    """Each trial's goal errors, goal cost and net moves against proposal number: the return trials of the last
     WINDOW_HOURS by default (and the one running), faded, the latest block's bold, each controller's median (over 2 or
-    more trials) dashed. `show`: any of "spacing", "sigma_z", "cost", "L1", "L2" ("moves" is both L1 and L2). Returns
-    the figure."""
+    more trials) dashed. `show`: any of "goals" (each goal's error), a goal's key, "cost", "moves" (each knob's net
+    move) or a knob. Returns the figure."""
     import matplotlib.pyplot as plt
 
     if trial_list is None:
         trial_list = trials(since, kinds=("return",), controller=controller, goal=goal)
-    panels = [k for s in show for k in (("L1", "L2") if s == "moves" else (s,))]
+    groups = {"goals": [g["key"] for g in _goals()], "moves": advise.kinds()}
+    panels = [k for s in show for k in groups.get(s, (s,))]
+    names = _panels()
     fig, axes = plt.subplots(len(panels), 1, figsize=(9, 2.3 * len(panels) + 0.6), sharex=True, squeeze=False)
     bold = _latest_block(trial_list)
     for ax, key in zip(axes[:, 0], panels):
         by = {}
         for t in trial_list:
             n = [p["n"] for p in t["proposals"]]
-            y = [p[key] for p in t["proposals"]]
+            y = [p.get(key, np.nan) for p in t["proposals"]]
             strong = t["episode_log"] in bold
             ax.plot(n, y, color=COLOURS.get(t["controller"], "k"), lw=2.2 if strong else 0.9,
                     alpha=1.0 if strong else 0.3, marker="o" if strong else None, ms=3)
@@ -283,11 +282,11 @@ def convergence(trial_list: list[dict] | None = None, show=("spacing", "sigma_z"
             ns = sorted({k for cv in curves for k in cv})
             med = [np.median([cv[k] for cv in curves if k in cv]) for k in ns]
             ax.plot(ns, med, color=COLOURS.get(c, "k"), lw=2.0, ls="--")
-        if key == "spacing":
-            ax.axhline(WITHIN_UM, color="0.6", lw=0.8, ls=":")
-        if key in ("L1", "L2"):
+        if key == "cost":
+            ax.axhline(WITHIN_COST, color="0.6", lw=0.8, ls=":")
+        if key in pvs.WRITE:
             ax.axhline(0, color="0.6", lw=0.8)
-        ax.set_ylabel(PANELS[key])
+        ax.set_ylabel(names.get(key, key))
     axes[-1, 0].set_xlabel("proposal")
     handles = [plt.Line2D([], [], color=COLOURS[c], lw=2, label=c) for c in CONTROLLERS
                if any(t["controller"] == c for t in trial_list)]
@@ -310,9 +309,9 @@ def _blocks(trial_list: list[dict]) -> dict:
 
 
 def blocks(trial_list: list[dict] | None = None, since=None):
-    """Each block's trials, scored (mean spacing error), joined by a line; each controller's expected range from the
-    deploy simulation shaded; in the title, the median paired difference to MBRL and how often MBRL did better.
-    Returns the figure."""
+    """Each block's trials, scored (mean goal cost), joined by a line; each controller's expected range shaded where
+    EXPECTED has one; in the title, the median paired difference to MBRL and how often MBRL did better. Returns the
+    figure."""
     import matplotlib.pyplot as plt
 
     groups = _blocks(trial_list if trial_list is not None else trials(since, kinds=("return",)))
@@ -323,7 +322,7 @@ def blocks(trial_list: list[dict] | None = None, since=None):
             ax.fill_between([i - 0.3, i + 0.3], *EXPECTED[c], color=COLOURS[c], alpha=0.12, lw=0)
     for g in groups.values():
         xs = [i for i, c in enumerate(present) if c in g]
-        ys = [score(g[present[i]])["mean_um"] for i in xs]
+        ys = [score(g[present[i]])["mean"] for i in xs]
         ax.plot(xs, ys, color="0.6", lw=0.8)
         for x, y in zip(xs, ys):
             ax.plot(x, y, "o", color=COLOURS[present[x]], ms=6)
@@ -331,61 +330,52 @@ def blocks(trial_list: list[dict] | None = None, since=None):
     for c in present:
         if c == "mbrl":
             continue
-        diffs = [score(g[c])["mean_um"] - score(g["mbrl"])["mean_um"] for g in groups.values()
-                 if c in g and "mbrl" in g]
+        diffs = [score(g[c])["mean"] - score(g["mbrl"])["mean"] for g in groups.values() if c in g and "mbrl" in g]
         if diffs:
-            notes.append(f"{c} - mbrl: median {np.median(diffs):+.1f} um, mbrl better in "
+            notes.append(f"{c} - mbrl: median {np.median(diffs):+.2f}, mbrl better in "
                          f"{sum(d > 0 for d in diffs)} of {len(diffs)}")
     ax.set_xticks(range(len(present)), present)
-    ax.set_ylabel("mean spacing error over the trial (um)")
-    ax.set_title(f"{len(groups)} blocks; shaded: the deploy simulation's range for 32-proposal trials\n" +
+    ax.set_ylabel("mean goal cost over the trial")
+    ax.set_title(f"{len(groups)} blocks" + ("; shaded: the simulation's range" if EXPECTED else "") + "\n" +
                  "\n".join(notes), fontsize=9)
     fig.tight_layout()
     return fig
 
 
 def hold_series(trial: dict):
-    """A hold or a watch against minutes from its start: spacing and sigma_z with their goals (holds marked),
-    our net moves, the injector charge, the L2 klystron phases that moved more than 0.5 deg, and ops' PREQ moves (an
-    L1-external session). Returns the figure."""
+    """A hold or a watch against minutes from its start: each goal's width with its goal (holds marked), our net
+    moves, the charge, and ops' moves of a knob armed as external. Returns the figure."""
     import matplotlib.pyplot as plt
 
     p = trial["proposals"]
     t0 = trial["start"] or (p[0]["t"] if p else datetime.datetime.now())
     m = [(q["t"] - t0).total_seconds() / 60 for q in p]
     steps = [_step(q["reading"]) for q in p]
-    charge = [NC_PER_ELECTRON * s["beam"][pvs.MONITOR["charge"]]["median"]
+    charge = [PC_PER_ELECTRON * s["beam"][pvs.MONITOR["charge"]]["median"]
               if s and s.get("beam", {}).get(pvs.MONITOR["charge"], {}).get("median") is not None else np.nan
               for s in steps]
-    klys = {n: [s["slow"].get(n) if s and s.get("slow") and s["slow"].get(n) is not None else np.nan for s in steps]
-            for n in pvs.MONITOR["L2 klystron phases"]}
-    moved = {n: v for n, v in klys.items() if np.sum(np.isfinite(v)) > 1 and np.nanmax(v) - np.nanmin(v) > 0.5}
-    external = [q["external"].get("L1", np.nan) for q in p]
-    panels = ["spacing", "sigma_z", "moves", "charge"] + (["klystrons"] if moved else []) + \
-             (["external"] if np.isfinite(external).any() else [])
+    external = {k: [q["external"].get(k, np.nan) for q in p] for k in {k for q in p for k in q["external"]}}
+    panels = [g["key"] for g in _goals()] + ["moves", "charge"] + (["external"] if external else [])
     fig, axes = plt.subplots(len(panels), 1, figsize=(9, 2.0 * len(panels) + 0.6), sharex=True, squeeze=False)
     colour = COLOURS.get(trial["controller"], "k")
     for ax, key in zip(axes[:, 0], panels):
-        if key in ("spacing", "sigma_z"):
-            ax.plot(m, [q[f"{key}_um"] for q in p], "o-", color=colour, ms=3, lw=1)
-            ax.plot(m, [q[f"goal_{key}_um"] for q in p], color="k", lw=1, ls="--")
-            ax.set_ylabel(f"{key} (um)")
-        elif key == "moves":
-            ax.plot(m, [q["L1"] for q in p], color=colour, lw=1.5, label="L1")
-            ax.plot(m, [q["L2"] for q in p], color=colour, lw=1.5, ls="--", label="L2")
-            ax.legend(fontsize=8)
-            ax.set_ylabel("our net move (deg)")
+        if key == "moves":
+            for k in trial.get("kinds", advise.kinds()):
+                ax.plot(m, [q.get(k, np.nan) for q in p], lw=1.5, label=k)
+            ax.legend(fontsize=8, ncol=3)
+            ax.set_ylabel("our net move")
         elif key == "charge":
             ax.plot(m, charge, "o-", color="0.3", ms=3, lw=1)
-            ax.set_ylabel("charge, IN10 (nC)")
-        elif key == "klystrons":
-            for n, v in moved.items():
-                ax.plot(m, v, lw=1.2, label=n)
-            ax.legend(fontsize=7)
-            ax.set_ylabel("L2 klystron phase (deg)")
+            ax.set_ylabel("charge (pC)")
+        elif key == "external":
+            for k, v in external.items():
+                ax.plot(m, v, lw=1.2, label=k)
+            ax.legend(fontsize=8)
+            ax.set_ylabel("ops' move since ours")
         else:
-            ax.plot(m, external, color="0.3", lw=1.2)
-            ax.set_ylabel("ops' PREQ move (deg)")
+            ax.plot(m, [q[f"{key}_px"] for q in p], "o-", color=colour, ms=3, lw=1)
+            ax.plot(m, [q[f"goal_{key}_px"] for q in p], color="k", lw=1, ls="--")
+            ax.set_ylabel(key)
         for h in trial["holds"]:
             ax.axvline((h["t"] - t0).total_seconds() / 60, color="r" if h["beam_state"] else "0.7", lw=0.6, alpha=0.6)
     axes[-1, 0].set_xlabel("minutes from the start")
@@ -407,9 +397,9 @@ def _step_files(since: datetime.datetime) -> list[tuple[datetime.datetime, Path]
 
 
 def health(since=None, hours: float | None = None):
-    """Over the session (the last WINDOW_HOURS, `since`, or the last `hours`), from each step's record: the injector
-    charge, BC11 and BC14 bunch length (percent from their medians), the L1 phase readbacks and setpoints, the L2
-    setpoints, and each step's validity and period; the trials shaded by controller. Returns the figure."""
+    """Over the session (the last WINDOW_HOURS, `since`, or the last `hours`), from each step's record: the charge,
+    BC1 and BC2 bunch length (percent from their medians), the RF readbacks (each minus its median), and each step's
+    validity and period; the trials shaded by controller. Returns the figure."""
     import matplotlib.pyplot as plt
 
     start = datetime.datetime.now() - datetime.timedelta(hours=hours) if hours else _since(since)
@@ -420,31 +410,25 @@ def health(since=None, hours: float | None = None):
     def med(section, name):
         return np.array([r.get(section, {}).get(name, {}).get("median") if r else None for r in rec], float)
 
-    fig, axes = plt.subplots(5, 1, figsize=(10, 11), sharex=True)
-    axes[0].plot(t, NC_PER_ELECTRON * med("beam", pvs.MONITOR["charge"]), ".-", color="0.3", ms=3, lw=0.8)
-    axes[0].set_ylabel("charge, IN10 (nC)")
-    for key, style in (("BC11 bunch length", "C0"), ("BC14 bunch length", "C1")):
+    fig, axes = plt.subplots(4, 1, figsize=(10, 9), sharex=True)
+    axes[0].plot(t, PC_PER_ELECTRON * med("beam", pvs.MONITOR["charge"]), ".-", color="0.3", ms=3, lw=0.8)
+    axes[0].set_ylabel("charge (pC)")
+    for key, style in (("BC1 bunch length", "C0"), ("BC2 bunch length", "C1")):
         v = med("drift", pvs.MONITOR[key])
         axes[1].plot(t, 100 * (v / np.nanmedian(v) - 1) if np.isfinite(v).any() else v, ".-", color=style, ms=3,
                      lw=0.8, label=key)
     axes[1].legend(fontsize=8)
     axes[1].set_ylabel("bunch length,\n% from median")
-    for name in pvs.MONITOR["L1 phase readbacks"]:
-        axes[2].plot(t, med("phases", name), ".", ms=3, label=name.split(":")[2] + " readback")
-    for name in pvs.MONITOR["L1 phase setpoints"]:
-        axes[2].plot(t, [r.get("phases", {}).get(name, {}).get("last") if r else None for r in rec], lw=1,
-                     label=name.split(":")[2] + " PREQ")
-    axes[2].legend(fontsize=7, ncol=2)
-    axes[2].set_ylabel("L1 phase (deg)")
-    for name in pvs.MONITOR["L2 setpoints"]:
-        axes[3].plot(t, [r.get("phases", {}).get(name, {}).get("last") if r else None for r in rec], lw=1,
-                     label=name.split(":")[0])
-    axes[3].legend(fontsize=7, ncol=3)
-    axes[3].set_ylabel("L2 setpoints (deg)")
+    for kind, name in pvs.MONITOR["RF readbacks"].items():
+        v = med("rf", name)
+        if np.isfinite(v).any():
+            axes[2].plot(t, v - np.nanmedian(v), ".-", ms=3, lw=0.8, label=f"{kind} ({pvs.WRITE[kind]['unit']})")
+    axes[2].legend(fontsize=7, ncol=3)
+    axes[2].set_ylabel("RF readback\nminus its median")
     valid = [1 if r and r.get("valid") else 0 for r in rec]
-    axes[4].plot(t, valid, "|", color="k", ms=8)
-    axes[4].set_yticks([0, 1], ["invalid", "valid"])
-    period = axes[4].twinx()
+    axes[3].plot(t, valid, "|", color="k", ms=8)
+    axes[3].set_yticks([0, 1], ["invalid", "valid"])
+    period = axes[3].twinx()
     period.plot(t[1:], [(b - a).total_seconds() for a, b in zip(t, t[1:])], ".", color="C2", ms=3)
     period.set_ylabel("step period (s)", color="C2")
     for tr in trials(start):
@@ -467,7 +451,7 @@ def latest_step():
         try:
             record = json.loads(path.read_text())
             with np.load(path.with_suffix(".npz")) as saved:
-                medians = {s: saved[f"median_{s}"] for s in "+-" if f"median_{s}" in saved}
+                medians = {"kept": saved["median_kept"]} if "median_kept" in saved else {}
                 updates = [machine.Update(str(n), int(i), float(ts), float(v)) for n, i, ts, v in
                            zip(saved["update_name"], saved["update_pulse_id"], saved["update_timestamp"],
                                saved["update_value"])]
@@ -567,7 +551,7 @@ def save_finished(since=None) -> list[Path]:
     return written
 
 
-def live(every_s: float = 30, show=("spacing", "sigma_z", "cost", "moves"), save: bool = True,
+def live(every_s: float = 30, show=("goals", "cost", "moves"), save: bool = True,
          iterations: int | None = None) -> None:
     """Redraws every `every_s` until the kernel is interrupted (or for `iterations`): the status line, the newest step's
     figure, and the last WINDOW_HOURS' convergence (`show` as in convergence()); with `save`, the finished trials'
