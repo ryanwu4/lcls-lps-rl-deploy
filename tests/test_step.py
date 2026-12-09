@@ -65,14 +65,14 @@ def test_step(replay, records):
 
 @needs_lcls
 def test_scan(armed, monkeypatch):     # noqa: F811
-    """plan.scan(): a step at the arm point and after each move (here +-0.2 deg in 0.1 deg: 7 steps), the setpoints
+    """plan.scan(): a step at the arm point and after each move (here +-0.3 deg in 0.15 deg: 7 steps), the setpoints
     back at the arm point after, and the day check on the scan's own shots: 7 evaluations, the scanned knob moved."""
     from conftest import FULL_LABEL
     from lcls_lps_deploy import plan
     start, _, _ = armed
     monkeypatch.setattr(pvs, "SNAPSHOT", FULL_LABEL)
     monkeypatch.setattr(acquire, "EVERY_S", EVERY_S)
-    path = plan.scan(zihans(), span=0.2, step=0.1, shots=2)
+    path = plan.scan(zihans(), span=0.3, step=0.15, shots=2)          # a full step (0.5 deg) or more counts as moved
     out = json.loads(path.read_text())
     assert out["summary"]["evaluations"] == 7 and out["response"]["moved"] == ["L2_P"]
     assert all(abs(machine.get(n) - start[n]) < 1e-9 for n in start)

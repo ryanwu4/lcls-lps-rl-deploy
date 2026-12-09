@@ -35,7 +35,7 @@ KNOBS = {"L1S_A": "ACCL:LI21:1:L1S_A", "L1S_P": "ACCL:LI21:1:L1S_P", "L1X_A": "A
          "L1X_P": "ACCL:LI21:180:L1X_P", "L2_A": "ACCL:LI22:1:ADES", "L2_P": "ACCL:LI22:1:PDES"}
 GOALS = ("time_fwhm_px", "energy_fwhm_px")
 GOAL_SCALE = 0.05           # log10 per goal unit (the policy's manifest)
-MOVED = 0.4                 # a knob moved if its evaluations span at least this many full steps
+MOVED = 1.0                 # a knob moved if its evaluations span a full step (L1X phase readbacks jitter ~0.2 deg)
 RULE_GU, RULE_SWITCH = 3.0, 0.2
 
 
