@@ -43,7 +43,8 @@ def frames(n: int, every_s: float, accept=None, label: list[str] | None = None) 
     Each read gets the IOC's current frame, its data, timestamp and pulse ID from the same reply; a read with the
     timestamp and the data of the read before (the camera hasn't published since) is left out, so a camera that has
     stopped gives one frame, its last, which is old (compare received and timestamp). The data too, as this camera's
-    timestamps aren't checked yet (capture_test). Single reads, not a monitor: a frame is 2 MB, published at up to the
+    timestamps aren't checked yet (capture_test). (In the archive a repeated image always came with its frame counter
+    unchanged, 12-09 audit, so a frozen frame with new timestamps isn't expected.) Single reads, not a monitor: a frame is 2 MB, published at up to the
     beam rate (at FACET a camera monitor left subscribed piled up 40 GB, 12-03).
 
     `label`: PVs read once right after each distinct frame, as Zihan's notebook labels a shot (pvs.SNAPSHOT); they
@@ -51,13 +52,14 @@ def frames(n: int, every_s: float, accept=None, label: list[str] | None = None) 
     """
     if set(label or []) - set(pvs.READ):
         raise ValueError(f"not in pvs.READ: {sorted(set(label) - set(pvs.READ))}")
-    got, passed, last = [], 0, None
+    got, passed, last, labels = [], 0, None, []
     pv = epics.PV(pvs.CAMERA, auto_monitor=False)
-    labels = [epics.PV(name, auto_monitor=False) for name in label or []]
-    deadline = time.time() + 1.0
-    for p in labels:
-        p.wait_for_connection(timeout=max(deadline - time.time(), 0.01))
     try:
+        for name in label or []:
+            labels.append(epics.PV(name, auto_monitor=False))
+        deadline = time.time() + 1.0
+        for p in labels:
+            p.wait_for_connection(timeout=max(deadline - time.time(), 0.01))
         for i in range(READS_PER_FRAME * n):
             if passed >= n:
                 break
@@ -126,8 +128,10 @@ def updates(names: list[str], required: list[str] | None = None):
     def keep(pvname, value, nanoseconds, timestamp, **_):     # runs in pyepics' Channel Access thread: only append
         got.append(Update(pvname, nanoseconds & 0x1ffff, timestamp, value))
 
-    monitors = [epics.PV(name, auto_monitor=epics.dbr.DBE_VALUE, callback=keep) for name in names]
-    try:
+    monitors = []
+    try:                                                # from the first subscription on: an interrupt can't leave one
+        for name in names:
+            monitors.append(epics.PV(name, auto_monitor=epics.dbr.DBE_VALUE, callback=keep))
         deadline = time.time() + 2                      # 2 s for them all: they connect side by side
         for pv in monitors:
             if not pv.wait_for_connection(timeout=max(deadline - time.time(), 0.01)):
