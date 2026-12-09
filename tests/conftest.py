@@ -52,9 +52,11 @@ TEST_POLICY = "lcls_smoke_linear_6knob"     # the six-knob layout the tests' act
 
 @pytest.fixture(autouse=True)
 def test_policy(monkeypatch):
-    """The tests run on TEST_POLICY, whatever advise.POLICY's default (the policy picked for the machine)."""
+    """The tests run on TEST_POLICY, whatever advise.POLICY's default (the policy picked for the machine), with no
+    day check loaded."""
     from lcls_lps_deploy import advise
     monkeypatch.setattr(advise, "POLICY", TEST_POLICY)
+    monkeypatch.setattr(advise, "DAY_CHECK", None)          # restored after each test, also after load_day_check()
 
 
 @pytest.fixture(autouse=True)

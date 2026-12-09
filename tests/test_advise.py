@@ -522,3 +522,21 @@ def test_a_reading_outside_the_trained_window_is_a_beam_state_hold(monkeypatch):
     assert advise.checks(inside)[advise.TRAINED_WINDOW] and advise.values(inside) is not None
     assert not advise.checks(outside)[advise.TRAINED_WINDOW] and advise.values(outside) is None
     assert advise.TRAINED_WINDOW.startswith(advise.BEAM_STATE)
+
+
+@needs_lcls
+def test_day_check_with_the_opposite_l2_sign_keeps_mbrl_shadow(armed, monkeypatch, tmp_path):     # noqa: F811
+    """A day check that found the time FWHM falling with L2 phase: apply() refuses an MBRL proposal (it stays
+    undecided, nothing is written); with the archived sign, or no day check, it applies."""
+    _, ledger, _ = armed
+    summary = {"l2_phase_time_fwhm_sign_ok": False, "step_setting": 0.5, "why": "test"}
+    (tmp_path / "day.json").write_text(json.dumps({"summary": summary}))
+    advise.load_day_check(tmp_path / "day.json")
+    start(monkeypatch, fake(41.0), fake(42.0))
+    monkeypatch.setattr(advise.policy(), "act", lambda inputs: np.array([0.0, 1.0, 0.0, 0.0, 0.0, 0.0]))
+    advise.propose()
+    with pytest.raises(RuntimeError, match="stay shadow"):
+        advise.apply()
+    assert [e for e in lines(ledger)[1:] if e["state"] == "done"] == []
+    monkeypatch.setattr(advise, "DAY_CHECK", {**summary, "l2_phase_time_fwhm_sign_ok": True})
+    assert advise.apply()["decision"] == "applied"
