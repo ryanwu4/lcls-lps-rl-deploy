@@ -144,10 +144,11 @@ def _episode(path: Path) -> dict:
             "proposals": proposals, "holds": holds, "alerts": alerts, "runs": runs}
 
 
-def trials(since=None, kinds=None, controller=None, goal=None) -> list[dict]:
+def trials(since=None, kinds=None, controller=None, goal=None, by_hand=False) -> list[dict]:
     """The trials since `since` (None: the last WINDOW_HOURS; "all"; "YYYY-MM-DD HH:MM"), oldest first: each plan-log
     line with its episode, then the trial running now if there is one (running True, from the newest episode log with
-    a run started and not stopped). Filters: `kinds` ("return", "hold", "watch"), `controller`, `goal`."""
+    a run started and not stopped). With `by_hand`, also the episodes no plan log names that have proposals (cycle()
+    or run() by hand). Filters: `kinds` ("return", "hold", "watch"), `controller`, `goal`."""
     start = _since(since)
     out, logged = [], set()
     # every day's plan logs: a kernel keeps its first day's, so a trial after midnight is in the day before's (12-04)
@@ -164,30 +165,33 @@ def trials(since=None, kinds=None, controller=None, goal=None) -> list[dict]:
                             "episode_log": str(log),
                             "running": False, **_episode(log), "controller": line["controller"],
                             "goal": line["goal"]})
+    unlogged = _unlogged(start, logged, by_hand)
+    out += [t for t in unlogged if not t["running"]]
     out.sort(key=lambda t: t["time"])
-    running = _running(start, logged)
-    if running is not None:
-        out.append(running)
+    out += [t for t in unlogged if t["running"]]
     return [t for t in out if (kinds is None or t["kind"] in kinds) and (controller is None or t["controller"] ==
             controller) and (goal is None or t["goal"] == goal)]
 
 
-def _running(start: datetime.datetime, logged: set) -> dict | None:
-    """The newest episode log not in any plan log whose last run started and hasn't stopped: the trial running now."""
-    folders = _folders("V2", start)
-    logs = sorted(folders[-1].glob("episode_*.jsonl")) if folders else []
-    for log in reversed(logs):
+def _unlogged(start: datetime.datetime, logged: set, by_hand: bool) -> list[dict]:
+    """The episode logs since `start` in no plan log: the newest if its last run started and hasn't stopped (the trial
+    running now); with `by_hand`, also every other one with proposals (a return trial if it had no run)."""
+    logs = [log for folder in _folders("V2", start) for log in sorted(folder.glob("episode_*.jsonl"))]
+    out = []
+    for log in logs if by_hand else logs[-1:]:
         if log.name in logged:
-            return None
+            continue
         e = _episode(log)
-        if not e["runs"] or e["runs"][-1].get("run") != "started":
-            return None
-        run = e["runs"][-1]
-        kind = "return" if run.get("schedule") else ("hold" if run.get("armed") else "watch")
-        return {"kind": kind, "time": e["start"], "block": None, "detune": None, "order": None, "stop": None,
-                "minutes": run.get("minutes"), "planned": sum(n for _, n in run.get("schedule") or []) or None,
-                "episode_log": str(log), "running": True, **e}
-    return None
+        running = log == logs[-1] and bool(e["runs"]) and e["runs"][-1].get("run") == "started"
+        if not running and not (by_hand and e["proposals"] and e["start"] >= start):
+            continue
+        run = next((r for r in reversed(e["runs"]) if r.get("run") == "started"), {})
+        kind = "return" if run.get("schedule") or not run else ("hold" if run.get("armed") else "watch")
+        out.append({"kind": kind, "time": e["start"], "block": None, "detune": None, "order": None,
+                    "stop": e["runs"][-1].get("reason") if e["runs"] else None, "minutes": run.get("minutes"),
+                    "planned": sum(n for _, n in run.get("schedule") or []) or None,
+                    "episode_log": str(log), "running": running, **e})
+    return out
 
 
 # --- tables -------------------------------------------------------------------------------------------------------
@@ -489,21 +493,20 @@ def latest_step():
 
 
 def dashboard():
-    """One screen for live() (Ryan 12-09). Left: the running trial (or the last one) bold, with its block's other
-    trials faded (a hold or a watch: itself), against proposal: the goal cost and each goal's error, and each knob's
-    net move. Right: the newest step's panels (viz.step_panels: the kept crops' median, the widths, the RF readbacks,
-    the bunch lengths), titled with its reading. A step that can't be read yet is noted there and retried at the next
-    refresh. Returns the figure."""
+    """One screen for live() (Ryan 12-09). Left: the running trial (or the last one) bold, with the earlier trials of
+    its kind in the last WINDOW_HOURS faded (the plan's and those by hand: 12-10, a running trial has no block yet),
+    against proposal: the goal cost and each goal's error, and each knob's net move. Right: the newest step's panels
+    (viz.step_panels: the kept crops' median, the widths, the RF readbacks, the bunch lengths), titled with its
+    reading. A step that can't be read yet is noted there and retried at the next refresh. Returns the figure."""
     import matplotlib.pyplot as plt
     from . import viz
 
     fig = plt.figure(figsize=(16, 8))
     outer = fig.add_gridspec(1, 2, width_ratios=[1, 1.15], wspace=0.15, left=0.05, right=0.99, top=0.9, bottom=0.07)
     left = outer[0].subgridspec(1, 2, wspace=0.35)
-    tl = trials(kinds=None)
+    tl = trials(kinds=None, by_hand=True)
     current = tl[-1] if tl else None
-    key = _block_key(current) if current else None
-    shown = [t for t in tl if key and _block_key(t) == key] if key else [current] if current else []
+    shown = [t for t in tl if t["kind"] == current["kind"]] if current else []
     goals, kinds = (current["goals"], current["kinds"]) if current else (_goals(), advise.kinds())
     names = _panels(goals, kinds)
     first = ["cost", *[g["key"] for g in goals]]
@@ -519,7 +522,7 @@ def dashboard():
     if current:
         _legend(a[0], shown, 6.5, "running" if current["running"] else "last", ncol=3)
         a[0].set_title(f"{current['kind']} {current['controller']} on {current['goal']}"
-                       + (f", with its block's {len(shown) - 1} other trials" if key else ""), fontsize=9, loc="left")
+                       + (f", with {len(shown) - 1} earlier" if len(shown) > 1 else ""), fontsize=9, loc="left")
     else:
         a[0].set_title("no trial yet", fontsize=9, loc="left")
     right = outer[1].subgridspec(3, 2, height_ratios=[1.3, 1, 1], hspace=0.55, wspace=0.25)

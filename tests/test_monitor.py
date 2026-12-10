@@ -75,22 +75,49 @@ def test_trials_scores_and_figures(monkeypatch, capsys):
     assert monitor.save_finished() == [] and (written[0].parent / "trials.csv").exists()
 
 
-def test_dashboard_is_the_running_trial_its_block_and_the_newest_step(monkeypatch):
-    """dashboard() (Ryan 12-09: one screen): the last trial bold with its block's others faded (a watch: itself), its
-    goal cost, goal errors and each knob's net move; the newest step's four panels, or a note when there is none."""
+def test_dashboard_is_the_running_trial_the_earlier_ones_and_the_newest_step(monkeypatch):
+    """dashboard() (Ryan 12-09: one screen): the last trial bold with the earlier trials of its kind faded (the watch:
+    the only one), its goal cost, goal errors and each knob's net move; the newest step's four panels, or a note when
+    there is none. A trial running has no plan-log line yet: the earlier ones stay drawn while it runs (12-10)."""
     block(monkeypatch)
     n_goals, n_kinds = len(advise.policy().manifest["goals"]), len(advise.kinds())
     fig = monitor.dashboard()
     assert len(fig.axes) == 1 + n_goals + n_kinds + 4
     assert fig.axes[0].get_title(loc="left") == "watch mbrl on A"
     assert "no step to show yet" in [ax.get_title() for ax in fig.axes]
-    everything = monitor.trials()
-    monkeypatch.setattr(monitor, "trials", lambda **kw: [*everything[:2], {**everything[2], "running": True}])
+    feed(monkeypatch, fake(45.0))                         # the next block's first trial, running: one proposal so far
+    advise.use_goal("A", "bo")
+    advise._log({"run": "started", "schedule": [["A", 32]], "armed": True, "minutes": None, "retries": 20})
+    advise.step(None)
+    advise.propose()
     fig = monitor.dashboard()
-    assert fig.axes[0].get_title(loc="left") == "return none on A, with its block's 2 other trials"
+    assert fig.axes[0].get_title(loc="left") == "return bo on A, with 3 earlier"
     cost = fig.axes[0]
-    assert len(cost.lines) == 3 + 1                                   # three trials and the WITHIN_COST line
-    assert [line.get_linewidth() for line in cost.lines[:3]] == [0.9, 0.9, 2.2]    # the running one bold
+    assert len(cost.lines) == 4 + 1 + 1                   # four trials, BO's median (two trials) and the WITHIN_COST line
+    assert [line.get_linewidth() for line in cost.lines[:4]] == [0.9, 0.9, 0.9, 2.2]    # the running one bold
+
+
+def test_dashboard_keeps_the_trials_by_hand(monkeypatch):
+    """Trials by hand (cycle() or run() from the console, no plan-log line) stay on the dashboard after they stop
+    (12-10: each was gone once its run stopped); trials() lists them only with by_hand."""
+    feed(monkeypatch, *[fake(40.0) for _ in range(3)], *[fake(s) for s in READINGS["mbrl"]],
+         *[fake(s) for s in READINGS["bo"]])
+    for _ in range(3):
+        advise.step(None)
+    advise.record_goal("A")
+    advise.use_goal("A", "pretrain")
+    for _ in range(3):
+        advise.cycle(None)                                # unarmed: nothing asked
+    advise.end_episode()
+    advise.use_goal("A", "expdata")
+    advise.run(None, schedule=[("A", 3)])
+    advise.end_episode()
+    cost = monitor.dashboard().axes[0]
+    assert cost.get_title(loc="left") == "return expdata on A, with 1 earlier"
+    assert [line.get_linewidth() for line in cost.lines[:2]] == [0.9, 2.2]
+    assert monitor.trials() == []
+    assert [(t["kind"], t["controller"], t["stop"]) for t in monitor.trials(by_hand=True)] == [
+        ("return", "pretrain", None), ("return", "expdata", "the end of the schedule")]
 
 
 def test_trials_read_their_own_goals(monkeypatch):
