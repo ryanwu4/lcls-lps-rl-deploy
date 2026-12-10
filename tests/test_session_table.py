@@ -27,7 +27,7 @@ def test_local_paths_and_step_fields(tmp_path):
     path.write_text(json.dumps({"valid": True, "shots": 5, "kept": 3, "frames": 4,
                                 "reading": {"time_fwhm_px": 40.0, "energy_fwhm_px": 20.0},
                                 "rf": {"ACCL:LI22:1:PDES": {"median": -37.2}},
-                                "tcav": {"TCAV:DMPH:360:0:FB_FAST_AACTCUHBR": {"median": 50.0}},
+                                "tcav": {"TCAV:DMPH:360:0:AACTCUHBR": {"median": 50.0}},
                                 "drift": {"BLEN:LI24:886:BIMAXCUHBR": {"median": 3000.0}},
                                 "beam": {"TORO:CLTH:108:TMIT": {"median": 1.05e9}},
                                 "slow": {"FBCK:FB04:LG01:S5DES": 3300.0},

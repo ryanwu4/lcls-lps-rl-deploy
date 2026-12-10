@@ -10,7 +10,7 @@ import pytest
 
 from conftest import BACKGROUND, LABEL, NOT_SERVED, TCAV_STAND_IN, background, needs_lcls, served, snapshots
 from test_actuate import armed, fresh  # noqa: F401 (fixtures)
-from lcls_lps_deploy import acquire, actuate, machine, pvs, screen, session
+from lcls_lps_deploy import acquire, actuate, advise, machine, pvs, screen, session
 
 EVERY_S = 0.25          # the soft IOC publishes at 5 Hz
 
@@ -42,7 +42,8 @@ def test_step(replay, records):
     assert rec["checks"] == {**expected.checks, "XTCAV on": True} and rec["valid"]
     assert rec["frames"] == len(index) and index == sorted(set(index))
     assert rec["rejected"] == {k: v for k, v in Counter(s["rejected"] for s in expected.shots).items() if k}
-    assert sorted(rec["missing_pvs"]) == sorted(NOT_SERVED)
+    assert rec["missing_pvs"] == [n for n in NOT_SERVED if n in acquire.MONITORED] == []     # the two old XTCAV names:
+                                                                                            # shot labels only
     values = [served(s) for s in snapshots()]
     for name in ("ACCL:LI22:1:PDES", "ACCL:LI21:1:L1S_P", "BLEN:LI24:886:BIMAXCUHBR", "TORO:CLTH:108:TMIT"):
         section = "rf" if name.startswith("ACCL") else "drift" if name.startswith("BLEN") else "beam"
@@ -110,6 +111,66 @@ def test_step_without_a_reading(replay, records, mode, failed):
     assert rec["reading"] is None if mode == "nobeam" else rec["rejected"]["edge"] >= 13
 
 
+class MpsReads:
+    """machine.get for the MPS names: each name's labels in turn (the last repeats), on a clock the sleeps advance."""
+
+    def __init__(self, monkeypatch, **labels):
+        self.t, self.labels = 0.0, {name: list(v) for name, v in labels.items()}
+        monkeypatch.setattr(session.time, "sleep", lambda s: setattr(self, "t", self.t + s))
+        monkeypatch.setattr(session.time, "time", lambda: self.t)
+        monkeypatch.setattr(machine, "get", self.get)
+
+    def get(self, name, as_string=False):
+        assert as_string and name in pvs.MPS
+        v = self.labels[name]
+        if isinstance(v[0], Exception):
+            raise v[0]
+        return v.pop(0) if len(v) > 1 else v[0]
+
+
+RATE, PERMIT = list(pvs.MPS)
+
+
+def test_mps_clear_reads_at_once(monkeypatch):
+    MpsReads(monkeypatch, **{RATE: ["120 Hz"], PERMIT: ["OK"]})
+    assert session.wait_for_mps() == {"state": dict(pvs.MPS), "waited_s": 0.0, "settled_s": 0.0}
+
+
+def test_mps_fault_waits_then_settles(monkeypatch, capsys):
+    """Zihan's check: polled every 0.1 s until both read their labels, then SETTLE_S more (Ryan 12-09)."""
+    m = MpsReads(monkeypatch, **{RATE: ["0 Hz"] * 30 + ["120 Hz"], PERMIT: ["FAULT"] * 10 + ["OK"]})
+    got = session.wait_for_mps()
+    assert got["state"] == dict(pvs.MPS) and got["waited_s"] == pytest.approx(3.0, abs=0.15)
+    assert got["settled_s"] == session.SETTLE_S and m.t == pytest.approx(3.0 + session.SETTLE_S, abs=0.15)
+    assert "settling" in capsys.readouterr().out
+
+
+def test_mps_fault_that_doesnt_clear_is_a_hold(monkeypatch):
+    MpsReads(monkeypatch, **{RATE: ["120 Hz"], PERMIT: ["FAULT"]})
+    with pytest.raises(session.MpsFault, match="after 15 s"):
+        session.wait_for_mps()
+    assert session.MpsFault in advise.ACQUISITION_ERRORS            # run() holds and takes another step
+
+
+def test_mps_state_that_doesnt_answer_skips_the_check(monkeypatch, capsys):
+    MpsReads(monkeypatch, **{RATE: [TimeoutError("no answer from it")], PERMIT: ["OK"]})
+    assert session.wait_for_mps()["state"] is None
+    assert "without the MPS check" in capsys.readouterr().out
+
+
+@needs_lcls
+def test_a_step_waits_for_the_mps_state(replay, records, monkeypatch):
+    """On the soft IOC: a step records the MPS state it read; with it faulted, the step raises MpsFault."""
+    replay()
+    rec = session.step(zihans(), shots=1, every_s=EVERY_S).record
+    assert rec["mps"]["state"] == dict(pvs.MPS) and rec["mps"]["settled_s"] == 0.0
+    monkeypatch.setattr(session, "MPS_WAIT_S", 0.5)
+    replay("mpsfault")
+    with pytest.raises(session.MpsFault):
+        session.step(zihans(), shots=1, every_s=EVERY_S)
+    replay()
+
+
 @needs_lcls
 def test_xtcav_off_fails_its_check(replay, records, monkeypatch):
     """An XTCAV amplitude readback that answers below TCAV_ON fails the step's XTCAV check."""
@@ -119,13 +180,13 @@ def test_xtcav_off_fails_its_check(replay, records, monkeypatch):
     assert [k for k, ok in rec["checks"].items() if not ok] == ["XTCAV on"]
 
 
-def test_xtcav_check_reads_any_name_that_answers():
-    """On if any XTCAV amplitude name that answered reads above TCAV_ON (a stale name at 0 beside a live one doesn't
-    hold every step); off if all that answered read below; with none answering, check_pvs() is the check."""
-    live, stale, dmp0 = pvs.TCAV_AMPLITUDES
-    assert session.tcav_on({live: {"updates": 9, "median": 50.0}, stale: {"updates": 1, "median": 0.0}})
-    assert not session.tcav_on({live: {"updates": 9, "median": 0.4}, stale: {"updates": 1, "median": 0.0}})
-    assert session.tcav_on({live: {"updates": 0}, stale: {"updates": 0}}) and session.tcav_on({})
+def test_xtcav_check_reads_the_amplitude():
+    """On if the XTCAV amplitude reads above TCAV_ON over the step; off below; with no reading, check_pvs() is the
+    check (the console's check_pvs cell then leaves the name out)."""
+    (live,) = pvs.TCAV_AMPLITUDES
+    assert session.tcav_on({live: {"updates": 9, "median": 50.0}})
+    assert not session.tcav_on({live: {"updates": 9, "median": 0.4}})
+    assert session.tcav_on({live: {"updates": 0}}) and session.tcav_on({})
 
 
 @needs_lcls
@@ -164,7 +225,7 @@ def test_pv_tests(replay, records):
     record every update of their PVs."""
     replay()
     tcav = session.tcav_test(seconds=2)
-    assert sorted(tcav["missing"]) == sorted(NOT_SERVED)
+    assert tcav["missing"] == [n for n in NOT_SERVED if n in pvs.TCAV] == []
     assert tcav["pvs"][pvs.TCAV_AMPLITUDES[0]]["median"] == 50.0
     phases = session.phases_test(seconds=2)
     assert phases["missing"] == [] and all(s["updates"] >= 1 for s in phases["pvs"].values())

@@ -29,8 +29,8 @@ import numpy as np
 
 from . import advise, machine, pvs, session, simplex
 
-CONTROLLERS = ("mbrl", "bo", "simplex", "none")
-COLOURS = {"mbrl": "C0", "bo": "C3", "simplex": "C2", "none": "0.45"}
+CONTROLLERS = ("pretrain", "expdata", "mbrl", "bo", "simplex", "none")     # "mbrl": a policy run by that name
+COLOURS = {"pretrain": "C0", "expdata": "C1", "mbrl": "C0", "bo": "C3", "simplex": "C2", "none": "0.45"}
 # A flight simulation's expected score range per controller, shaded in blocks(); none yet for LCLS
 EXPECTED: dict = {}
 WITHIN_COST = 1.0           # a reading within this goal cost (each goal 0.05 in log10, about 12 %, at its scale)
@@ -330,12 +330,13 @@ def blocks(trial_list: list[dict] | None = None, since=None):
         for x, y in zip(xs, ys):
             ax.plot(x, y, "o", color=COLOURS[present[x]], ms=6)
     notes = []
+    ref = next((c for c in ("pretrain", "mbrl") if c in present), None)     # the others against the default policy
     for c in present:
-        if c == "mbrl":
+        if c == ref or ref is None:
             continue
-        diffs = [score(g[c])["mean"] - score(g["mbrl"])["mean"] for g in groups.values() if c in g and "mbrl" in g]
+        diffs = [score(g[c])["mean"] - score(g[ref])["mean"] for g in groups.values() if c in g and ref in g]
         if diffs:
-            notes.append(f"{c} - mbrl: median {np.median(diffs):+.2f}, mbrl better in "
+            notes.append(f"{c} - {ref}: median {np.median(diffs):+.2f}, {ref} better in "
                          f"{sum(d > 0 for d in diffs)} of {len(diffs)}")
     ax.set_xticks(range(len(present)), present)
     ax.set_ylabel("mean goal cost over the trial")

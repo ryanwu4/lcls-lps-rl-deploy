@@ -1,0 +1,293 @@
+{
+ "name": "jd7_ph_trim_noturn_s1",
+ "source": {
+  "logdir": "/home/jdong27/lcls-path1/runs/j7/jd7_ph_trim_noturn_s1",
+  "checkpoint": "final_policy.pt"
+ },
+ "exported": {
+  "time": "2026-12-08T21:23:28-08:00",
+  "exporter_git_hash": "e68f2f8a4eca1aff5d77f972d8f686aae002b35d",
+  "torch": "2.11.0+cu130"
+ },
+ "controls": [
+  "l1s_phase_deg",
+  "l1x_phase_deg",
+  "l2_phase_deg"
+ ],
+ "action_step": [
+  0.5,
+  0.5,
+  0.5
+ ],
+ "actuators": [
+  "direct",
+  "direct",
+  "direct"
+ ],
+ "blocks": [
+  {
+   "name": "cumulative_change",
+   "size": 3
+  },
+  {
+   "name": "features",
+   "size": 6
+  },
+  {
+   "name": "goal_error",
+   "size": 2
+  },
+  {
+   "name": "error_trend",
+   "size": 2
+  },
+  {
+   "name": "last_action",
+   "size": 3
+  },
+  {
+   "name": "gain_estimate",
+   "size": 3
+  },
+  {
+   "name": "history",
+   "size": 120
+  },
+  {
+   "name": "step_scale",
+   "size": 3
+  }
+ ],
+ "inputs": 142,
+ "features": [
+  {
+   "key": "time_fwhm_px",
+   "transform": "log10",
+   "mean": 1.6342104890219449,
+   "std": 0.21913982763988335
+  },
+  {
+   "key": "energy_fwhm_px",
+   "transform": "log10",
+   "mean": 1.3532146115705943,
+   "std": 0.17920457567405276
+  },
+  {
+   "key": "time_rms_px",
+   "transform": "log10",
+   "mean": 1.5031104112924447,
+   "std": 0.14560787055292163
+  },
+  {
+   "key": "energy_rms_px",
+   "transform": "log10",
+   "mean": 1.5578438292869494,
+   "std": 0.14152769636239573
+  },
+  {
+   "key": "time_fwhm_px_goal",
+   "transform": "log10",
+   "mean": 1.6342104890219449,
+   "std": 0.21913982763988335
+  },
+  {
+   "key": "energy_fwhm_px_goal",
+   "transform": "log10",
+   "mean": 1.3532146115705943,
+   "std": 0.17920457567405276
+  }
+ ],
+ "goals": [
+  {
+   "key": "time_fwhm_px",
+   "goal_key": "time_fwhm_px_goal",
+   "transform": "log10",
+   "scale": 0.05
+  },
+  {
+   "key": "energy_fwhm_px",
+   "goal_key": "energy_fwhm_px_goal",
+   "transform": "log10",
+   "scale": 0.05
+  }
+ ],
+ "history": 16,
+ "episode_length": 128,
+ "network": [
+  {
+   "type": "linear",
+   "weight": "w0",
+   "bias": "b0"
+  },
+  {
+   "type": "elu"
+  },
+  {
+   "type": "layernorm",
+   "weight": "w2",
+   "bias": "b2",
+   "eps": 1e-05
+  },
+  {
+   "type": "linear",
+   "weight": "w3",
+   "bias": "b3"
+  },
+  {
+   "type": "elu"
+  },
+  {
+   "type": "layernorm",
+   "weight": "w5",
+   "bias": "b5",
+   "eps": 1e-05
+  },
+  {
+   "type": "linear",
+   "weight": "w6",
+   "bias": "b6"
+  },
+  {
+   "type": "tanh"
+  }
+ ],
+ "envelope": {
+  "window_px": {
+   "time_fwhm_px": [
+    3.0,
+    200.00001525878906
+   ],
+   "energy_fwhm_px": [
+    3.0,
+    200.00001525878906
+   ],
+   "time_rms_px": [
+    3.0,
+    120.00000762939453
+   ],
+   "energy_rms_px": [
+    3.0,
+    120.00000762939453
+   ]
+  },
+  "goal_px": {
+   "time_fwhm_px": [
+    9.812873840332031,
+    147.47750854492188
+   ],
+   "energy_fwhm_px": [
+    11.827163696289062,
+    72.22550201416016
+   ]
+  },
+  "budget": {
+   "l1s_phase_deg": [
+    0.5,
+    4.0
+   ],
+   "l1x_phase_deg": [
+    1.0,
+    6.0
+   ],
+   "l2_phase_deg": [
+    0.5,
+    4.0
+   ]
+  },
+  "step_scale": {
+   "l1s_phase_deg": [
+    0.30000001192092896,
+    1.5
+   ],
+   "l1x_phase_deg": [
+    0.30000001192092896,
+    1.5
+   ],
+   "l2_phase_deg": [
+    0.30000001192092896,
+    1.5
+   ]
+  },
+  "setpoints": {
+   "l1s_phase_deg": [
+    -29.373099758015066,
+    -17.79770145912165
+   ],
+   "l1x_phase_deg": [
+    -167.91682487415358,
+    -150.01456471171707
+   ],
+   "l2_phase_deg": [
+    -42.53767221620726,
+    -32.946303053760325
+   ]
+  },
+  "step_period_s": [
+   20.0,
+   45.0
+  ],
+  "budget_preused": 0.5,
+  "train_code_sha256": "4589a9d5617749d2317182e39955a267a518aadabf0719e8ba3cc04ef860f370"
+ },
+ "env": {
+  "plant": "data",
+  "controls": [
+   "l1s_phase_deg",
+   "l1x_phase_deg",
+   "l2_phase_deg"
+  ],
+  "episode_length": 128,
+  "ev_path": "/home/jdong27/lcls-path1/data/ev_j.pkl",
+  "data_slopes": "/home/jdong27/lcls-path1/data/slopes_j.npz",
+  "data_curv": "/home/jdong27/lcls-path1/data/curv_j.npz",
+  "settle_cost": 2.0,
+  "flip_p": 0.2,
+  "shots_range": [
+   3,
+   8
+  ],
+  "offcontext_goal_p": 0.15,
+  "min_goal_jump": 3.0,
+  "noise_day_range": [
+   0.5,
+   4.5
+  ],
+  "bistable_p": 0.15,
+  "budget_log": true,
+  "budget": {
+   "l1s_amp_mev": [
+    0.25,
+    3.0
+   ],
+   "l1s_phase_deg": [
+    0.5,
+    4.0
+   ],
+   "l1x_amp_mev": [
+    0.25,
+    3.0
+   ],
+   "l1x_phase_deg": [
+    1.0,
+    6.0
+   ],
+   "l2_amp_mev": [
+    5.0,
+    50.0
+   ],
+   "l2_phase_deg": [
+    0.5,
+    4.0
+   ]
+  },
+  "gain_range": [
+   0.9,
+   1.1
+  ],
+  "lag_range": [
+   0.0,
+   0.1
+  ],
+  "data_turn_p": 0.0
+ }
+}

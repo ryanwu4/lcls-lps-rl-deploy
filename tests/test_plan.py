@@ -138,14 +138,16 @@ def test_watch_and_hold(monkeypatch):
 
 @needs_lcls
 def test_block_skips_mbrl_on_an_opposite_sign_day(armed, monkeypatch):     # noqa: F811
-    """With the day check's opposite L2 sign loaded, a block skips the MBRL trial (one plan-log line saying so) and
-    runs the others; run() on an MBRL episode stops before its first step, nothing written."""
+    """With the day check's opposite L2 sign loaded, a block skips both policies' trials (one plan-log line each saying
+    so) and runs the others; run() on an MBRL episode stops before its first step, nothing written."""
     monkeypatch.setattr(advise, "DAY_CHECK", {"l2_phase_time_fwhm_sign_ok": False, "step_setting": 0.5, "why": "test"})
-    others = [c for c in plan.CONTROLLERS if c != "mbrl"]
+    policies = [c for c in plan.CONTROLLERS if advise.is_policy(c)]
+    others = [c for c in plan.CONTROLLERS if not advise.is_policy(c)]
+    assert policies == ["pretrain", "expdata"]
     feed(monkeypatch, *[fake(40.0 + i % 3) for i in range(3 + len(others) * (1 + plan.PROPOSALS) + 2)])
     trials = plan.block(None, seed=7)
     stops = {t["controller"]: t["stop"] for t in trials}
-    assert stops["mbrl"].startswith("skipped: the L2-sign guard")
+    assert all(stops[c].startswith("skipped: the L2-sign guard") for c in policies)
     assert all(stops[c] == "the end of the schedule" for c in others)
     advise.step(None)
     advise.use_goal("return", "mbrl")
@@ -177,4 +179,5 @@ def test_a_stuck_search_ends_its_trial_not_the_block(armed, monkeypatch):     # 
     monkeypatch.setattr(plan, "RETRIES", 2)
     trials = plan.block(None, seed=7)
     stops = {t["controller"]: t["stop"] for t in trials}
-    assert stops["bo"].endswith("holds in a row") and stops["mbrl"] == stops["none"] == "the end of the schedule"
+    assert stops["bo"].endswith("holds in a row")
+    assert all(stops[c] == "the end of the schedule" for c in plan.CONTROLLERS if c != "bo")

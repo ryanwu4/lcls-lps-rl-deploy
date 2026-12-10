@@ -146,6 +146,27 @@ def test_shadow_episode_follows_training_bookkeeping(monkeypatch, capsys):
     assert log[2]["failed"] == [BEAM_STATE] and log[2]["beam_state"]
 
 
+def test_a_named_controller_runs_its_policy_for_its_episode(monkeypatch):
+    """use_goal(controller=<a name in POLICIES>) runs that policy for the episode, and its log names both; outside it
+    "mbrl" and kinds() are POLICY's; a policy moving other knobs is refused (Ryan 12-09: "pretrain", "expdata")."""
+    monkeypatch.setattr(advise, "POLICIES", {"pretrain": advise.POLICY, "expdata": "jd_data_all_s1"})
+    feed(monkeypatch, *[fake(40.0 + i % 3) for i in range(4)])
+    for _ in range(3):
+        advise.step(None)
+    advise.record_goal("A")
+    first = advise.use_goal("A", controller="expdata")
+    assert first["controller"] == "expdata" and first["policy"] == "jd_data_all_s1"
+    assert advise.policy().name == "jd_data_all_s1"
+    advise.step(None)
+    p = advise.propose()
+    np.testing.assert_array_equal(p["action"], advise.policy("jd_data_all_s1").act(np.asarray(p["inputs"])))
+    advise.end_episode()
+    assert advise.policy().name == advise.POLICY
+    monkeypatch.setattr(advise, "POLICIES", {"pretrain": advise.POLICY, "expdata": "jd_data_ph_s1"})
+    with pytest.raises(ValueError, match="must move the same knobs"):
+        advise.use_goal("A", controller="expdata")
+
+
 def test_alert_after_beam_state_holds(monkeypatch, capsys):
     """Holds with a beam-state fault count towards the alert; acquisition faults neither count nor reset it; a valid
     reading resets it. The alert prints once, at ALERT_HOLDS, and is logged with the net move."""
@@ -505,8 +526,7 @@ def test_pre_shift_record(replay, monkeypatch, capsys):
     record = advise.pre_shift(entered)
     rows = {r["item"]: r for r in record["table"]}
     assert rows["budget L1S_P (entered)"]["inside"] is False and rows["step_scale L2_A (entered)"]["inside"] is True
-    assert rows["XTCAV amplitude TCAV:DMPH:360:0:FB_FAST_AACTCUHBR"]["value"] == 50.0
-    assert rows["XTCAV amplitude TCAV:DMP0:360:0:FB_FAST_AACTCUHBR"]["value"] is None
+    assert rows["XTCAV amplitude TCAV:DMPH:360:0:AACTCUHBR"]["value"] == 50.0
     assert rows["camera pixel size, um"]["value"] == 27.47 and rows["L2_A setpoint, MeV"]["value"] > 5000
     assert rows["beam rate, Hz (BC2 bunch-length updates in 2 s)"]["value"] > 0
     out = capsys.readouterr().out

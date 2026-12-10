@@ -58,7 +58,7 @@ and on your laptop `SERVER=you@your-server && ssh -N -L 8891:localhost:8891 $SER
 | `sim.fault(...)` | What goes wrong |
 |---|---|
 | `"low_charge", factor=0.2` | beam charge × factor: the peak cut fails, an acquisition hold |
-| `"beam_trip", seconds=10` | no beam for that many machine seconds |
+| `"beam_trip", seconds=10` | no beam for that many machine seconds, the MPS state faulted: each step waits up to 15 s, then holds |
 | `"edge"` | the beam moves to the screen's left edge: a beam-state hold, and after three the alert |
 | `"xtcav_off"` | the XTCAV trips (its cooling): its amplitude reads 0.3 and the beam isn't streaked: `hold, acquisition (XTCAV on)` |
 | `"camera_stopped"` | the camera stops publishing: `no frame` holds |
@@ -81,7 +81,7 @@ and on your laptop `SERVER=you@your-server && ssh -N -L 8891:localhost:8891 $SER
 
 | Part | Model | Source |
 |---|---|---|
-| PVs | Every name in `pvs.READ` but the four XTCAV names that read None or weren't recorded on 2026-03-23, at its starting value; beam-rate PVs per frame with its pulse ID; the setpoints only when written | `pv_values.json`, the medians of Zihan's 2026-03-23 BO run's snapshots (`build_plant.py`); stand-ins marked |
+| PVs | Every name in `pvs.READ` but the two old XTCAV names in Zihan's shot label (None on 2026-03-23), at its starting value (the XTCAV's at stand-ins: no archived value of its live names); beam-rate PVs per frame with its pulse ID; the setpoints only when written; the MPS state (`pvs.MPS`) as enums, faulted while the beam is tripped (`beam_trip`, an MPS-sized amplitude write) | `pv_values.json`, the medians of Zihan's 2026-03-23 BO run's snapshots (`build_plant.py`); stand-ins marked |
 | Writes | The six setpoints over CA (put with completion) | `actuate.py` |
 | Beam | The plant's four widths at the knobs' change the beam sees: gain × written + drift + jumps | `plant.json` (`build_plant.py`), the training env's `LinearPlant` and drift |
 | Frames | A 1024 × 1024 int16 screen, dark ~40 counts, the beam as a time × energy product of two-Gaussian profiles set so the crop's widths are the plant's, jittered per shot by the archive's single-shot noise | `camera.py`; CONTEXT_jessie.md §6 |

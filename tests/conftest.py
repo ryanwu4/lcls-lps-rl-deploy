@@ -38,13 +38,14 @@ needs_sources = pytest.mark.skipif(not (FEATURES.exists() and HANDOFF.exists() a
 
 # The PVs the soft IOC doesn't serve: the XTCAV's DMP0 names read None on 2026-03-23, and the notebook's were never
 # recorded. Its DMPH names weren't recorded either: the IOC serves an on XTCAV under them (45-60 in the archive).
-NOT_SERVED = ["TCAV:DMP0:360:0:FB_FAST_AACTCUHBR", "TCAV:DMP0:360:0:FB_FAST_PACTCUHBR", "TCAV:DMPH:360:0:AACTCUHBR",
-              "TCAV:DMPH:360:0:PACTCUHBR"]
+NOT_SERVED = ["TCAV:DMP0:360:0:FB_FAST_AACTCUHBR", "TCAV:DMP0:360:0:FB_FAST_PACTCUHBR"]   # read None on 03-23
 NOT_NUMBERS = ["OTRS:DMPH:695:Image:TimeStampStr", "OTRS:DMPH:695:RESOLUTION.EGU", "PATT:SYS1:1:NSECHSTBR",
                "PATT:SYS1:1:SECHSTBR"]          # labels (pvs.SNAPSHOT) that are strings or arrays: the IOC serves numbers
+MPS_LABELS = {"IOC:BSY0:MP01:PC_RATE": ["0 Hz", "1 Hz", "10 Hz", "30 Hz", "60 Hz", "120 Hz"],
+              "BCS:MCC0:1:BEAMPMSV": ["FAULT", "OK"]}     # enum labels the IOC serves (pvs.MPS: the ones to read)
 LABEL = ["ACCL:LI21:1:L1S_P", "ACCL:LI22:1:PDES", "OTRS:DMPH:695:Image:UniqueId_RBV", "BLEN:LI24:886:BIMAXCUHBR"]
 FULL_LABEL = [n for n in pvs.SNAPSHOT if n not in NOT_SERVED + NOT_NUMBERS]     # every number the IOC serves of it
-TCAV_STAND_IN = {"TCAV:DMPH:360:0:FB_FAST_AACTCUHBR": 50.0, "TCAV:DMPH:360:0:FB_FAST_PACTCUHBR": 80.0}
+TCAV_STAND_IN = {"TCAV:DMPH:360:0:AACTCUHBR": 50.0, "TCAV:DMPH:360:0:PACTCUHBR": 80.0}   # not in the archive
 # The setpoints the archive didn't record on 2026-03-23: L1S's from its SETDATA_0, L1X's as Zihan's notebook read them
 SETPOINT_STAND_IN = {"ACCL:LI21:1:L1S_ADES": "ACCL:LI21:1:L1S_ADES:SETDATA_0",
                      "ACCL:LI21:1:L1S_PDES": "ACCL:LI21:1:L1S_PDES:SETDATA_0",
@@ -60,6 +61,8 @@ def test_policy(monkeypatch):
     day check loaded."""
     from lcls_lps_deploy import advise
     monkeypatch.setattr(advise, "POLICY", TEST_POLICY)
+    monkeypatch.setattr(advise, "POLICIES", {"pretrain": TEST_POLICY, "expdata": TEST_POLICY})    # names, same knobs
+    monkeypatch.setattr(advise, "_policies", {})
     monkeypatch.setattr(advise, "DAY_CHECK", None)          # restored after each test, also after load_day_check()
     monkeypatch.setattr(pvs, "SNAPSHOT", LABEL)     # a short label: the full one's ~50 reads a frame slow the replay
     from lcls_lps_deploy import actuate
@@ -97,7 +100,7 @@ def served(snapshot: dict) -> dict:
     different constant for each other PV in pvs.READ, so a test sees a PV read under another's name."""
     out = {}
     for i, name in enumerate(pvs.READ):
-        if name in NOT_SERVED or name in NOT_NUMBERS or name == pvs.CAMERA:
+        if name in NOT_SERVED or name in NOT_NUMBERS or name in pvs.MPS or name == pvs.CAMERA:
             continue
         stand_in = SETPOINT_STAND_IN.get(name)
         value = snapshot.get(name) if stand_in is None else snapshot[stand_in] if isinstance(stand_in, str) else stand_in

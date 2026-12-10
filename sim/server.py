@@ -33,7 +33,7 @@ from . import flight
 
 os.environ.update(flight.environment())         # before p4p or caproto read them
 
-from caproto import AccessRights, ChannelDouble, ChannelInteger, ChannelShort  # noqa: E402
+from caproto import AccessRights, ChannelDouble, ChannelEnum, ChannelInteger, ChannelShort  # noqa: E402
 from caproto.asyncio.server import Context  # noqa: E402
 
 from lcls_lps_deploy import pvs  # noqa: E402
@@ -48,6 +48,10 @@ KINDS = list(pvs.WRITE)
 SETPOINTS = [pvs.WRITE[k]["pv"] for k in KINDS]
 READBACKS = dict(zip(KINDS, pvs.MONITOR["RF readbacks"].values()))
 BEAM_RATE = [*pvs.BLEN, *pvs.BEAM, *[n for n in pvs.TCAV if n in VALUES]]
+# The MPS state (pvs.MPS) as enums: the first label while the beam is tripped (beam_trip, an MPS-sized write), the
+# label pvs.MPS reads otherwise; ops("beam", "off") blocks the beam without a fault (a background)
+MPS_LABELS = {"IOC:BSY0:MP01:PC_RATE": ["0 Hz", "1 Hz", "10 Hz", "30 Hz", "60 Hz", "120 Hz"],
+              "BCS:MCC0:1:BEAMPMSV": ["FAULT", "OK"]}
 JITTER = {"L1S_A": 0.02, "L1S_P": 0.05, "L1X_A": 0.02, "L1X_P": 0.2, "L2_A": 0.0, "L2_P": 0.0}   # readback rms
 FAULTS = {
     "low_charge": "beam charge times `factor` (default 0.2): the peak cut fails",
@@ -146,6 +150,8 @@ class Machine:
                 db[name] = Integer(value=int(d["value"]))
             else:
                 db[name] = Double(value=float(d["value"]), precision=4)
+        for name, ok in pvs.MPS.items():
+            db[name] = ChannelEnum(value=ok, enum_strings=MPS_LABELS[name])
         return db
 
     # ----- the loop ---------------------------------------------------------------------------------------------
@@ -176,6 +182,7 @@ class Machine:
                 await self._feedback()
             self.beam.written = np.array([self.pvdb[n].value - self.start[n] for n in SETPOINTS])
             await self._shot(time.time())
+            await self._mps()
             for at, cmd in [s for s in self.schedule if s[0] <= self.time]:
                 self.schedule.remove((at, cmd))
                 self._command(cmd)
@@ -308,6 +315,14 @@ class Machine:
         if kind == "status":
             return self.status()
         raise ValueError(f"unknown command {cmd}")
+
+    async def _mps(self):
+        """The MPS state follows a beam trip: faulted while "beam_trip" is on, as pvs.MPS reads otherwise."""
+        tripped = "beam_trip" in self.faults
+        for name, ok in pvs.MPS.items():
+            label = MPS_LABELS[name][0] if tripped else ok
+            if self.pvdb[name].value != label:
+                await self._write(name, label, time.time())
 
     def _fault(self, name: str, args: dict) -> dict:
         if name not in FAULTS:
