@@ -73,7 +73,7 @@ Done on the `lcls` branch (docs/LCLS_DIFFERENCES.md has each with its reason): t
 
 ## 5. A session with the policy (checklist order)
 
-The console's order: session start (`check_env`, `check_pvs`, `geometry_test`, `capture_test`), `pre_shift`, background and a first look, `tcav_test`, one step, goal and shadow mode (the parasitic hour), arm and a first write, the return trials (MBRL, BO, no action), holds, end of session.
+The console's order: session start (`check_env`, `check_pvs`, `geometry_test`, `capture_test`), `pre_shift`, background and a first look, `tcav_test`, one step, goal and shadow mode (the parasitic hour), arm and a first write, the return trials (pretrain, expdata, BO, no action), holds, end of session.
 
 ## References
 

@@ -19,7 +19,7 @@ Normally Ryan hands over a running session. Check that:
 - `console.ipynb` has a background, and its settings cell (section 1) has `advise.POLICIES` (the two policies by name), `SHOTS`, the budgets and `STEP_SCALE` set. Enter your own name there as `NAME` and run the cell: it only sets values. The last step looks right (`r.show()`, or `advise._readings[-1]["reading"].show()` after a trial cell).
 - `actuate.state()` says whether the session is armed, by whom, and how far it has moved.
 - Ops have the beam as the pre-shift checklist says: L3 on crest with its energy feedback on, every other longitudinal feedback off (BC1 and BC2 bunch length and energy), 120 Hz, the XTCAV on and the screen in.
-- The morning scan has run (`plan.scan()`, section 5) and its day check is loaded. If it found the L2-phase sign opposite to every archived day, the L2-sign guard keeps MBRL shadow: a block prints `skipped: the L2-sign guard ...` for the MBRL trial and runs BO and no action; that is expected, not a fault. After a dead kernel the next MBRL episode reloads today's newest scan by itself.
+- The morning scan has run (`plan.scan()`, section 5) and its day check is loaded. If it found the L2-phase sign opposite to every archived day, the L2-sign guard keeps both policies (`pretrain`, `expdata`) shadow: a block prints `skipped: the L2-sign guard ...` for the MBRL trial and runs BO and no action; that is expected, not a fault. After a dead kernel the next MBRL episode reloads today's newest scan by itself.
 
 ## Running
 
