@@ -256,3 +256,21 @@ def test_day_check_sign_needs_a_measured_slope():
     fit = dc.response(two)
     assert fit["moved"] == ["L1S_P", "L2_P"] and fit["per_step_gu"] == {}      # two knobs, three evaluations: no fit
     assert dc.summary(two, fit)["l2_phase_time_fwhm_sign_ok"] is None          # and no crash
+
+
+def test_fwhm_reads_a_double_horned_profile_whole():
+    """12-10: a double-horned time profile whose middle sat near half height read one horn (~13 px) or the whole bunch
+    (~70 px) shot to shot. The FWHM takes the outermost crossings of peak_widths' height; on one lobe it is
+    peak_widths' value."""
+    from scipy.ndimage import gaussian_filter1d
+    from scipy.signal import peak_widths
+    x = np.arange(256.0)
+    one = 100 * np.exp(-0.5 * ((x - 128) / 10) ** 2)
+    ps = gaussian_filter1d(one, 2)
+    assert screen.widths(one)[0] == peak_widths(ps, [int(np.argmax(ps))], rel_height=0.5)[0][0]
+    horns = 50.0 * ((x > 93) & (x < 163)) + 50 * np.exp(-0.5 * ((x - 98) / 3) ** 2) + 48 * np.exp(-0.5 * ((x - 158) / 3) ** 2)
+    whole = screen.widths(horns)[0]
+    assert 60 < whole < 75
+    for dip in (5.0, 10.0):          # the middle below half height: peak_widths reads the higher horn alone
+        assert screen.widths(horns - dip * ((x > 105) & (x < 151)))[0] == pytest.approx(whole)
+    assert screen.widths(np.zeros(256))[0] == 0.0 and screen.widths(np.linspace(5.0, 0.0, 256))[0] == 0.0

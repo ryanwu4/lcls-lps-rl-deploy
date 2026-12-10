@@ -85,10 +85,23 @@ def crop(data: np.ndarray, background: np.ndarray) -> Crop:
 
 def widths(p: np.ndarray) -> tuple:
     """lcls_features.widths of one projection (px): the FWHM of the projection smoothed by a 2 px Gaussian, at half its
-    highest point (scipy's peak_widths); the rms and the 90 % core width of the projection clipped at 0; its mean."""
+    highest point (scipy's peak_widths' height and interpolation), between the outermost crossings of that height
+    rather than its highest lobe's; the rms and the 90 % core width of the projection clipped at 0; its mean.
+
+    With one lobe above that height this is peak_widths' value. 12-10: a double-horned current profile whose middle
+    sat at that height read one horn (~13 px) or the whole bunch (~70 px) shot to shot; this reads the whole bunch."""
     ps = ndimage.gaussian_filter1d(p, 2)
     k = int(np.argmax(ps))
-    fwhm = float(signal.peak_widths(ps, [k], rel_height=0.5)[0][0])
+    prom, lb, rb = (v[0] for v in signal.peak_prominences(ps, [k]))
+    h = ps[k] - 0.5 * prom
+    above = lb + np.flatnonzero(ps[lb:rb + 1] > h)
+    if above.size == 0:         # no prominence (the maximum on the array's edge): peak_widths' 0
+        fwhm = 0.0
+    else:
+        i, j = max(above[0] - 1, lb), min(above[-1] + 1, rb)
+        left = i + (h - ps[i]) / (ps[i + 1] - ps[i]) if ps[i] < h else i
+        right = j - (h - ps[j]) / (ps[j - 1] - ps[j]) if ps[j] < h else j
+        fwhm = float(right - left)
     q = np.clip(p, 0, None)
     tot = q.sum()
     if tot <= 0:
