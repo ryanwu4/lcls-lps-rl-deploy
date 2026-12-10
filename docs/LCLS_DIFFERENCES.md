@@ -133,7 +133,7 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 
 | Change | Reason | Source |
 |---|---|---|
-| A block's controllers are MBRL, BO, no action | the 12-10 comparison | BO fairness |
+| A block's controllers are both policies (`pretrain`, `expdata`; Ryan 12-09), BO and no action | the 12-10 comparison | BO fairness |
 | A block detunes the policy's knobs together, each a quarter to a half of its default budget, random signs | FACET's rule | choice (open question) |
 | `hold()` and `watch()` lose ES's decay setting | ES is gone | — |
 | The monitor scores a trial by its readings' goal cost (mean, fraction within 1) and draws each goal's error (%) and each knob's net move; `EXPECTED` is empty | the LCLS objective; no LCLS flight-sim ranges yet | choice |
@@ -154,7 +154,7 @@ Sources: **LCLS** (a fact of the machine: the task brief, lcls-mbrl's `CONTEXT_j
 
 - `console.ipynb`: FACET's sections 1–11 in the same order, with the LCLS settings (`advise.POLICY`, `KINDS`, `SHOTS`, the budgets per knob, the amplitudes' step setting 0.5), the LCLS checklists (feedbacks, 120 Hz, the XTCAV name, MPS, the stand-in policy), BO in place of ES.
 - `console.ipynb`, 12-09 (Ryan, after a review of the defaults): the `check_pvs()` cell leaves the PVs that don't answer out of every step's monitors and labels (`acquire.MONITORED`, `pvs.SNAPSHOT`; each cost its 2 s or 1 s connection wait at every step); `undo_all()` 0.2 s a write with the phases policy (`actuate.UNDO_PAUSE_S`; FACET's 1 s let its feedbacks follow, and the BC feedbacks are off here; the six-knob policy keeps 1 s); the PV log cell commented (its note: off at LCLS); room for 60 GB; a fresh goal `A` before every hold (`plan.new_goal`, public since 12-09, which `plan.block` uses for its goal), as Ryan ran FACET's holds from 12-03 evening.
-- `monitor.ipynb`, `commissioning.ipynb` (one section per stage, with the archive's values as pass values), `docs/shift_crew.md` (MBRL, BO, no action; an MPS trip), `docs/next_controller_handshake.md` (the LCLS manifest and the runner's assumptions), `README.md`.
+- `monitor.ipynb`, `commissioning.ipynb` (one section per stage, with the archive's values as pass values), `docs/shift_crew.md` (both policies, BO, no action; an MPS trip), `docs/next_controller_handshake.md` (the LCLS manifest and the runner's assumptions), `README.md`.
 
 ## The flight sim (branch `lcls-flight-sim`)
 
