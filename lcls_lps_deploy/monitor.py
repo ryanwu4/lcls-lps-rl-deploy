@@ -150,11 +150,12 @@ def trials(since=None, kinds=None, controller=None, goal=None, by_hand=False) ->
     a run started and not stopped). With `by_hand`, also the episodes no plan log names that have proposals (cycle()
     or run() by hand). Filters: `kinds` ("return", "hold", "watch"), `controller`, `goal`."""
     start = _since(since)
-    out, logged = [], set()
+    out, logged, per_block = [], set(), {}
     # every day's plan logs: a kernel keeps its first day's, so a trial after midnight is in the day before's (12-04)
     for folder in _folders("V2", _since("all")):
         for plan in sorted(folder.glob("plan_*.jsonl")):
             for line in _jsonl(plan):
+                per_block[line.get("block")] = per_block.get(line.get("block"), 0) + 1
                 if line["episode_log"] is None:     # a trial plan.block skipped (the L2-sign guard): no episode
                     continue
                 t = datetime.datetime.fromisoformat(line["time"])
@@ -168,6 +169,13 @@ def trials(since=None, kinds=None, controller=None, goal=None, by_hand=False) ->
                             "running": False, **_episode(log), "controller": line["controller"],
                             "goal": line["goal"]})
     unlogged = _unlogged(start, logged, by_hand)
+    out.sort(key=lambda t: t["time"])
+    last = out[-1] if out else None     # a running trial has no plan line yet: its block's if next in the order
+    for t in unlogged:
+        if t["running"] and last and last["block"] and t["time"] >= last["time"]:
+            done = per_block[last["block"]]
+            if done < len(last["order"]) and last["order"][done] == t["controller"]:
+                t.update(block=last["block"], detune=last["detune"], order=last["order"])
     out += [t for t in unlogged if not t["running"]]
     out.sort(key=lambda t: t["time"])
     out += [t for t in unlogged if t["running"]]
@@ -495,11 +503,12 @@ def latest_step():
 
 
 def dashboard():
-    """One screen for live() (Ryan 12-09). Left: the running trial (or the last one) bold, with the earlier trials of
-    its kind in the last WINDOW_HOURS faded (the plan's and those by hand: 12-10, a running trial has no block yet),
-    against proposal: the goal cost and each goal's error, and each knob's net move. Right: the newest step's panels
-    (viz.step_panels: the kept crops' median, the widths, the RF readbacks, the bunch lengths), titled with its
-    reading. A step that can't be read yet is noted there and retried at the next refresh. Returns the figure."""
+    """One screen for live() (Ryan 12-09). Left: the running trial (or the last one) bold, with its block's other
+    trials faded (12-10: a running trial is its block's if it is the next in the block's order; a hold, a watch or a
+    trial by hand: itself alone), against proposal: the goal cost and each goal's error, and each knob's net move.
+    Right: the newest step's panels (viz.step_panels: the kept crops' median, the widths, the RF readbacks, the bunch
+    lengths), titled with its reading. A step that can't be read yet is noted there and retried at the next refresh.
+    Returns the figure."""
     import matplotlib.pyplot as plt
     from . import viz
 
@@ -508,7 +517,8 @@ def dashboard():
     left = outer[0].subgridspec(1, 2, wspace=0.35)
     tl = trials(kinds=None, by_hand=True)
     current = tl[-1] if tl else None
-    shown = [t for t in tl if t["kind"] == current["kind"]] if current else []
+    key = _block_key(current) if current else None
+    shown = [t for t in tl if _block_key(t) == key] if key else [current] if current else []
     goals, kinds = (current["goals"], current["kinds"]) if current else (_goals(), advise.kinds())
     names = _panels(goals, kinds)
     first = ["cost", *[g["key"] for g in goals]]
@@ -524,7 +534,8 @@ def dashboard():
     if current:
         _legend(a[0], shown, 6.5, "running" if current["running"] else "last", ncol=3)
         a[0].set_title(f"{current['kind']} {current['controller']} on {current['goal']}"
-                       + (f", with {len(shown) - 1} earlier" if len(shown) > 1 else ""), fontsize=9, loc="left")
+                       + (f", with its block's {len(shown) - 1} other trials" if len(shown) > 1 else ""),
+                       fontsize=9, loc="left")
     else:
         a[0].set_title("no trial yet", fontsize=9, loc="left")
     right = outer[1].subgridspec(3, 2, height_ratios=[1.3, 1, 1], hspace=0.55, wspace=0.25)
