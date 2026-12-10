@@ -269,8 +269,19 @@ def convergence(trial_list: list[dict] | None = None, show=("goals", "cost", "mo
     panels = [k for s in show for k in groups.get(s, (s,))]
     names = _panels(goals, kinds)
     fig, axes = plt.subplots(len(panels), 1, figsize=(9, 2.3 * len(panels) + 0.6), sharex=True, squeeze=False)
-    bold = _latest_block(trial_list)
-    for ax, key in zip(axes[:, 0], panels):
+    _draw_panels(axes[:, 0], panels, names, trial_list, _latest_block(trial_list))
+    axes[-1, 0].set_xlabel("proposal")
+    _legend(axes[0, 0], trial_list, 8)
+    window = f" since {_since(since):%m-%d %H:%M}" if since else f" in the last {WINDOW_HOURS} h"
+    axes[0, 0].set_title(f"{len(trial_list)} trials{window}", fontsize=9)
+    fig.tight_layout()
+    return fig
+
+
+def _draw_panels(axes, panels: list, names: dict, trial_list: list[dict], bold: set) -> None:
+    """Each panel's key against proposal, one line a trial in its controller's colour: bold (with markers) the
+    trials in `bold`, the others faded; each controller's median over 2 or more trials dashed."""
+    for ax, key in zip(axes, panels):
         by = {}
         for t in trial_list:
             n = [p["n"] for p in t["proposals"]]
@@ -290,16 +301,16 @@ def convergence(trial_list: list[dict] | None = None, show=("goals", "cost", "mo
         if key in pvs.WRITE:
             ax.axhline(0, color="0.6", lw=0.8)
         ax.set_ylabel(names.get(key, key))
-    axes[-1, 0].set_xlabel("proposal")
+
+
+def _legend(ax, trial_list: list[dict], size: float, bold_label: str = "latest block", ncol: int | None = None) -> None:
+    import matplotlib.pyplot as plt
+
     handles = [plt.Line2D([], [], color=COLOURS[c], lw=2, label=c) for c in CONTROLLERS
                if any(t["controller"] == c for t in trial_list)]
     handles += [plt.Line2D([], [], color="k", lw=2, ls="--", label="median"),
-                plt.Line2D([], [], color="k", lw=2.2, marker="o", ms=3, label="latest block")]
-    axes[0, 0].legend(handles=handles, fontsize=8, ncol=len(handles), loc="upper right")
-    window = f" since {_since(since):%m-%d %H:%M}" if since else f" in the last {WINDOW_HOURS} h"
-    axes[0, 0].set_title(f"{len(trial_list)} trials{window}", fontsize=9)
-    fig.tight_layout()
-    return fig
+                plt.Line2D([], [], color="k", lw=2.2, marker="o", ms=3, label=bold_label)]
+    ax.legend(handles=handles, fontsize=size, ncol=ncol or len(handles), loc="upper right")
 
 
 def _blocks(trial_list: list[dict]) -> dict:
@@ -446,12 +457,10 @@ def health(since=None, hours: float | None = None):
     return fig
 
 
-def latest_step():
-    """The newest step's figure (viz.step, as r.show() draws it), from its record and .npz; None if there is none. A
-    step still being saved (its record first, then the .npz of all its frames, a few seconds) is passed over for the
-    one before it."""
-    from . import viz
-
+def _newest_step():
+    """The newest step: its time, path, record, the kept crops' median and the capture's updates, from its record and
+    .npz; None if there is none. A step still being saved (its record first, then the .npz of all its frames, a few
+    seconds) is passed over for the one before it."""
     for t, path in reversed(_step_files(_since("all"))[-3:]):
         try:
             record = json.loads(path.read_text())
@@ -462,10 +471,74 @@ def latest_step():
                                saved["update_value"])]
         except Exception:               # not all there yet: empty or partly written (EOFError, BadZipFile, ...)
             continue
-        fig = viz.step(record, medians, updates)
-        fig.suptitle(f"{path.name}, {t:%H:%M:%S}: {'valid' if record.get('valid') else 'invalid'}", fontsize=9)
-        return fig
+        return t, path, record, medians, updates
     return None
+
+
+def latest_step():
+    """The newest step's figure (viz.step, as r.show() draws it); None if there is none."""
+    from . import viz
+
+    newest = _newest_step()
+    if newest is None:
+        return None
+    t, path, record, medians, updates = newest
+    fig = viz.step(record, medians, updates)
+    fig.suptitle(f"{path.name}, {t:%H:%M:%S}: {'valid' if record.get('valid') else 'invalid'}", fontsize=9)
+    return fig
+
+
+def dashboard():
+    """One screen for live() (Ryan 12-09). Left: the running trial (or the last one) bold, with its block's other
+    trials faded (a hold or a watch: itself), against proposal: the goal cost and each goal's error, and each knob's
+    net move. Right: the newest step's panels (viz.step_panels: the kept crops' median, the widths, the RF readbacks,
+    the bunch lengths), titled with its reading. A step that can't be read yet is noted there and retried at the next
+    refresh. Returns the figure."""
+    import matplotlib.pyplot as plt
+    from . import viz
+
+    fig = plt.figure(figsize=(16, 8))
+    outer = fig.add_gridspec(1, 2, width_ratios=[1, 1.15], wspace=0.15, left=0.05, right=0.99, top=0.9, bottom=0.07)
+    left = outer[0].subgridspec(1, 2, wspace=0.35)
+    tl = trials(kinds=None)
+    current = tl[-1] if tl else None
+    key = _block_key(current) if current else None
+    shown = [t for t in tl if key and _block_key(t) == key] if key else [current] if current else []
+    goals, kinds = (current["goals"], current["kinds"]) if current else (_goals(), advise.kinds())
+    names = _panels(goals, kinds)
+    first = ["cost", *[g["key"] for g in goals]]
+    a = [fig.add_subplot(c) for c in left[0].subgridspec(len(first), 1, hspace=0.12)]
+    b = [fig.add_subplot(c) for c in left[1].subgridspec(len(kinds), 1, hspace=0.12)]
+    bold = {current["episode_log"]} if current else set()
+    _draw_panels(a, first, names, shown, bold)
+    _draw_panels(b, kinds, names, shown, bold)
+    for column in (a, b):
+        for ax in column[:-1]:
+            ax.tick_params(labelbottom=False)
+        column[-1].set_xlabel("proposal")
+    if current:
+        _legend(a[0], shown, 6.5, "running" if current["running"] else "last", ncol=3)
+        a[0].set_title(f"{current['kind']} {current['controller']} on {current['goal']}"
+                       + (f", with its block's {len(shown) - 1} other trials" if key else ""), fontsize=9, loc="left")
+    else:
+        a[0].set_title("no trial yet", fontsize=9, loc="left")
+    right = outer[1].subgridspec(3, 2, height_ratios=[1.3, 1, 1], hspace=0.55, wspace=0.25)
+    axes = [fig.add_subplot(right[0, 0]), fig.add_subplot(right[0, 1]), fig.add_subplot(right[1, :]),
+            fig.add_subplot(right[2, :])]
+    try:
+        newest = _newest_step()
+    except Exception as err:            # noted, and the trial panels still drawn
+        newest = None
+        print(f"the newest step: {type(err).__name__}: {err} (retried at the next refresh)")
+    if newest is None:
+        axes[0].set_title("no step to show yet", fontsize=9)
+    else:
+        t, path, record, medians, updates = newest
+        title = viz.step_panels(*axes, record, medians, updates, legend_size=6)
+        for ax in axes[2:]:
+            ax.title.set_fontsize(6.5)
+        fig.suptitle(f"newest step {path.name}, {t:%H:%M:%S}: {title}".replace("\n", "; "), fontsize=9, x=0.74)
+    return fig
 
 
 # --- status and the live view -----------------------------------------------------------------------------------
@@ -556,11 +629,11 @@ def save_finished(since=None) -> list[Path]:
     return written
 
 
-def live(every_s: float = 30, show=("goals", "cost", "moves"), save: bool = True,
-         iterations: int | None = None) -> None:
-    """Redraws every `every_s` until the kernel is interrupted (or for `iterations`): the status line, the newest step's
-    figure, and the last WINDOW_HOURS' convergence (`show` as in convergence()); with `save`, the finished trials'
-    figures and the table (save_finished)."""
+def live(every_s: float = 5, save: bool = True, iterations: int | None = None) -> None:
+    """Redraws every `every_s` until the kernel is interrupted (or for `iterations`): the status line and one
+    screen-sized figure (dashboard(): the running trial with its block, the newest step); with `save`, the finished
+    trials' figures and the table (save_finished). The other views (convergence(), latest_step(), blocks(), ...) are
+    their own calls."""
     import matplotlib.pyplot as plt
     from IPython.display import clear_output, display
 
@@ -569,8 +642,7 @@ def live(every_s: float = 30, show=("goals", "cost", "moves"), save: bool = True
         while iterations is None or n < iterations:
             n += 1
             clear_output(wait=True)
-            for name, draw in (("status", status), ("the newest step", latest_step),
-                               ("convergence", lambda: convergence(show=show)),
+            for name, draw in (("status", status), ("the dashboard", dashboard),
                                *((("saving", save_finished),) if save else ())):
                 try:                    # a file caught mid-write, say: note it and go on; the next refresh retries
                     out = draw()
