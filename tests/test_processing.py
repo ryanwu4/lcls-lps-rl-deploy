@@ -68,8 +68,9 @@ def image(path) -> np.ndarray:
 
 @needs_lcls
 @needs_sources
-def test_widths_are_lcls_features():
+def test_widths_are_lcls_features(monkeypatch):
     """Every width of every crop, as lcls_features.feats reads the same processed file, in all four folders."""
+    monkeypatch.setattr(screen, "WHOLE_TIME", False)       # the training data's and his peak_widths
     feats = features()["feats"]
     for folder in ("train_dir", "test_dir", "new_train_dir", "new_test_dir"):
         for path in sorted((LCLS / "data/processed" / folder).glob("*.npy"))[:15]:
@@ -113,10 +114,11 @@ def test_crop_reproduces_the_processed_crops(folder):
 
 @needs_lcls
 @needs_sources
-def test_fwhm_is_the_notebooks_on_its_live_frames():
+def test_fwhm_is_the_notebooks_on_its_live_frames(monkeypatch):
     """His live objective frame is the crop min-max normalised (get_img_and_proc) and its FWHMs calculate_fwhm's. The
     normalisation is a pure rescale (the crop is clipped at 0), so the widths are the crop's; calculate_fwhm takes the
     highest interior peak where widths() takes the highest point, the same on every frame of the run."""
+    monkeypatch.setattr(screen, "WHOLE_TIME", False)       # the training data's and his peak_widths
     calculate_fwhm = notebook()["calculate_fwhm"]
     bg = background()
     for path in sorted(RUN.glob("*_[1-5]_data.npy"))[:40]:
@@ -130,11 +132,12 @@ def test_fwhm_is_the_notebooks_on_its_live_frames():
 
 
 @needs_lcls
-def test_objectives_are_his_recorded_ones():
+def test_objectives_are_his_recorded_ones(monkeypatch):
     """On each of his run's 33 stored objective frames (_data_for_opt.npy, the min-max normalised crop his evaluation
     read): the time and energy FWHMs are the x_fwhm and y_fwhm his Xopt dump recorded, and bo.objective's mse_fwhm, with
     the goal's FWHMs those of his target (target1.npy, cropped with the shift's background), is his mse_fwhm. His mse_img
     (1000 x the pixel MSE to the normalised target) reproduces too, though bo.py doesn't take it."""
+    monkeypatch.setattr(screen, "WHOLE_TIME", False)       # the training data's and his peak_widths
     data = yaml.safe_load(DUMP.read_text())["data"]
     rows = sorted(data["x_fwhm"], key=int)[::4]                     # his dump has 4 rows per evaluation
     recorded = {k: [float(data[k][r]) for r in rows] for k in ("x_fwhm", "y_fwhm", "mse_fwhm", "mse_img")}
@@ -157,10 +160,11 @@ def test_objectives_are_his_recorded_ones():
 
 @needs_lcls
 @needs_sources
-def test_reading_is_the_evaluation_mean_of_ln_widths():
+def test_reading_is_the_evaluation_mean_of_ln_widths(monkeypatch):
     """A step of an evaluation's five raw shots reads, per width, the exponential of the mean of the ln widths that
     lcls_features gives its processed crops: the evaluation table the policy trained on (analysis/critic/a1_structure.py:
     mean of np.log over an evaluation's shots)."""
+    monkeypatch.setattr(screen, "WHOLE_TIME", False)       # the training data's and his peak_widths
     feats = features()["feats"]
     evaluations = {}
     for r in table("2026-03-23"):
@@ -256,3 +260,27 @@ def test_day_check_sign_needs_a_measured_slope():
     fit = dc.response(two)
     assert fit["moved"] == ["L1S_P", "L2_P"] and fit["per_step_gu"] == {}      # two knobs, three evaluations: no fit
     assert dc.summary(two, fit)["l2_phase_time_fwhm_sign_ok"] is None          # and no crash
+
+
+def test_fwhm_reads_a_double_horned_profile_whole():
+    """12-10: a double-horned time profile whose middle sat near half height read one horn (~13 px) or the whole bunch
+    (~70 px) shot to shot. The time FWHM (WHOLE_TIME) takes the outermost crossings of peak_widths' height, leaving out
+    a separate blob; on one lobe it is peak_widths' value, and the energy FWHM is always peak_widths'."""
+    from scipy.ndimage import gaussian_filter1d
+    from scipy.signal import peak_widths
+    x = np.arange(256.0)
+    one = 100 * np.exp(-0.5 * ((x - 128) / 10) ** 2)
+    ps = gaussian_filter1d(one, 2)
+    assert screen.widths(one, whole=True)[0] == peak_widths(ps, [int(np.argmax(ps))], rel_height=0.5)[0][0]
+    horns = 50.0 * ((x > 93) & (x < 163)) + 50 * np.exp(-0.5 * ((x - 98) / 3) ** 2) + 48 * np.exp(-0.5 * ((x - 158) / 3) ** 2)
+    whole = screen.widths(horns, whole=True)[0]
+    assert 60 < whole < 75
+    for dip in (5.0, 10.0):          # the middle below half height: peak_widths reads the higher horn alone
+        p = horns - dip * ((x > 105) & (x < 151))
+        assert screen.widths(p)[0] < 20 and screen.widths(p, whole=True)[0] == pytest.approx(whole)
+    blob = horns + 80 * np.exp(-0.5 * ((x - 220) / 3) ** 2)          # past a gap to 0: not the bunch
+    assert screen.widths(blob, whole=True)[0] == pytest.approx(whole)
+    image = np.outer(one, horns - 10.0 * ((x > 105) & (x < 151)))    # img[E, t]
+    w = screen.shot_widths(image)
+    assert w["time_fwhm_px"] == pytest.approx(whole) and w["energy_fwhm_px"] == screen.widths(one)[0]
+    assert screen.widths(np.zeros(256), whole=True)[0] == 0.0 and screen.widths(np.linspace(5.0, 0.0, 256), whole=True)[0] == 0.0
