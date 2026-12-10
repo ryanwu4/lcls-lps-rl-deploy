@@ -3,8 +3,6 @@
  "left_out": [
   "TCAV:DMP0:360:0:FB_FAST_AACTCUHBR",
   "TCAV:DMP0:360:0:FB_FAST_PACTCUHBR",
-  "TCAV:DMPH:360:0:AACTCUHBR",
-  "TCAV:DMPH:360:0:PACTCUHBR",
   "OTRS:DMPH:695:Image:TimeStampStr",
   "OTRS:DMPH:695:RESOLUTION.EGU",
   "PATT:SYS1:1:NSECHSTBR",
@@ -27,11 +25,11 @@
    "value": 1024.0,
    "from": "2026-03-23"
   },
-  "TCAV:DMPH:360:0:FB_FAST_AACTCUHBR": {
+  "TCAV:DMPH:360:0:AACTCUHBR": {
    "value": 50.0,
    "from": "stand-in"
   },
-  "TCAV:DMPH:360:0:FB_FAST_PACTCUHBR": {
+  "TCAV:DMPH:360:0:PACTCUHBR": {
    "value": 80.0,
    "from": "stand-in"
   },

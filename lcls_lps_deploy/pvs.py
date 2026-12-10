@@ -24,17 +24,12 @@ CAMERA_SETTINGS = {
 }
 
 # The XTCAV (TCAV:DMPH:360) amplitude and phase readbacks, monitored during each step's capture: the LCLS XTCAV doesn't
-# toggle, so on or off is all a step needs (acquire.py). Recorded under three names: TCAV:DMPH:360:0:FB_FAST_* on
-# 2024-06, TCAV:DMP0:360:0:FB_FAST_* on 2024-10 and 2024-12 (renamed), TCAV:DMPH:360:0:*CUHBR in a list of Zihan's
-# notebook; on 2026-03-23 the DMP0 names read None. None is required: check_pvs() and tcav_test() show which answers.
-# On, the FB_FAST amplitudes read 45-60 (units not recorded).
+# toggle, so on or off is all a step needs (acquire.py). The live names, Zihan 12-09; the archive recorded others
+# (TCAV:DMPH:360:0:FB_FAST_* on 2024-06, TCAV:DMP0:360:0:FB_FAST_* later, reading None by 2026-03-23), and none of these
+# two, so the XTCAV-on threshold (session.TCAV_ON) is set on the day from the amplitude check_pvs() reads.
 TCAV = {
-    "TCAV:DMPH:360:0:FB_FAST_AACTCUHBR": "XTCAV amplitude readback",
-    "TCAV:DMPH:360:0:FB_FAST_PACTCUHBR": "XTCAV phase readback, deg",
-    "TCAV:DMP0:360:0:FB_FAST_AACTCUHBR": "XTCAV amplitude readback (DMP0 name)",
-    "TCAV:DMP0:360:0:FB_FAST_PACTCUHBR": "XTCAV phase readback, deg (DMP0 name)",
-    "TCAV:DMPH:360:0:AACTCUHBR": "XTCAV amplitude readback (notebook name)",
-    "TCAV:DMPH:360:0:PACTCUHBR": "XTCAV phase readback, deg (notebook name)",
+    "TCAV:DMPH:360:0:AACTCUHBR": "XTCAV amplitude readback",
+    "TCAV:DMPH:360:0:PACTCUHBR": "XTCAV phase readback, deg",
 }
 TCAV_AMPLITUDES = [name for name in TCAV if "AACT" in name]
 
@@ -131,11 +126,17 @@ AMPLITUDE_STEP_SCALE = (0.1, 1.5)     # the amplitudes' safe step is known only 
 # of 0.25 deg: arm with step_scale 0.5 per kind; 1.0 (0.5 deg) only when tools/day_check.py says the day is shallow
 
 # PV name -> what it is
+# The machine protection state, as Zihan's Badger environment checks it before each evaluation (check_fault_status;
+# Ryan 12-09): each name and the enum label it reads when the beam may be used. session.step waits for both.
+MPS = {"IOC:BSY0:MP01:PC_RATE": "120 Hz", "BCS:MCC0:1:BEAMPMSV": "OK"}
+
 READ: dict[str, str] = {
     CAMERA: "XTCAV screen image, flat 1024 x 1024 array",
     CAMERA_COUNTER: "XTCAV screen frame counter",
     **{name: f"XTCAV screen {what}" for name, what in CAMERA_SETTINGS.items()},
     **{name: f"{what}" for name, what in {**TCAV, **RF, **BLEN, **BEAM, **SLOW}.items()},
+    "IOC:BSY0:MP01:PC_RATE": "MPS beam rate (enum; '120 Hz' to read)",
+    "BCS:MCC0:1:BEAMPMSV": "BCS beam permit (enum; 'OK' to read)",
 }
 
 # Each shot's label, as Zihan's notebook takes it (evaluate_LPS_nn_new's pvname_list): every PV read once right after

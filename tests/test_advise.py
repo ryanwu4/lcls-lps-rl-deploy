@@ -526,8 +526,7 @@ def test_pre_shift_record(replay, monkeypatch, capsys):
     record = advise.pre_shift(entered)
     rows = {r["item"]: r for r in record["table"]}
     assert rows["budget L1S_P (entered)"]["inside"] is False and rows["step_scale L2_A (entered)"]["inside"] is True
-    assert rows["XTCAV amplitude TCAV:DMPH:360:0:FB_FAST_AACTCUHBR"]["value"] == 50.0
-    assert rows["XTCAV amplitude TCAV:DMP0:360:0:FB_FAST_AACTCUHBR"]["value"] is None
+    assert rows["XTCAV amplitude TCAV:DMPH:360:0:AACTCUHBR"]["value"] == 50.0
     assert rows["camera pixel size, um"]["value"] == 27.47 and rows["L2_A setpoint, MeV"]["value"] > 5000
     assert rows["beam rate, Hz (BC2 bunch-length updates in 2 s)"]["value"] > 0
     out = capsys.readouterr().out

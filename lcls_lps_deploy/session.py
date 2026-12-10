@@ -46,6 +46,8 @@ PULSE_ID_PERIOD = 131040
 PULSES_PER_SECOND = 360
 SHOTS = 5               # shots per step: the archive's evaluations, and Zihan's get_img_and_proc_averaged
 SETTLE_S = 5.0          # s from a write to the step's first frame: Zihan's evaluation sleeps 5 s after its writes
+MPS_WAIT_S = 15.0       # a step waits this long for the MPS state (pvs.MPS), then holds; once it clears, SETTLE_S more
+                        # (the RF re-locks after a trip): Ryan 12-09, as Zihan's check_fault_status waits
 
 
 def check_env() -> dict:
@@ -183,6 +185,39 @@ def geometry_test(shots: int = 3, background: Background | None = None) -> dict:
 class NoFrames(RuntimeError):
     """A step got no camera frame: the camera isn't publishing. advise.run() and plan count it as an acquisition hold,
     as a step whose camera readbacks didn't answer (TimeoutError)."""
+
+
+class MpsFault(RuntimeError):
+    """The MPS state didn't clear within MPS_WAIT_S: advise.run() and plan count it as an acquisition hold, and the next
+    step waits again."""
+
+
+def wait_for_mps() -> dict:
+    """Before a step's frames, the MPS state as Zihan's check_fault_status reads it: each name in pvs.MPS must read its
+    label. Polls every 0.1 s for up to MPS_WAIT_S; if it had to wait, SETTLE_S more once it clears. Raises MpsFault if
+    it doesn't clear. A name that doesn't answer skips the check for this step, with a warning: the frames' own checks
+    still hold a step without beam. Returns the state read and the seconds waited and settled, for the step's record."""
+    from . import machine, pvs
+
+    start, faulted = time.time(), False
+    try:
+        state = {name: machine.get(name, as_string=True) for name in pvs.MPS}
+        while any(state[name] != ok for name, ok in pvs.MPS.items()):
+            if not faulted:
+                print(f"MPS: {state}, waiting up to {MPS_WAIT_S:.0f} s for {pvs.MPS}")
+            faulted = True
+            if time.time() - start > MPS_WAIT_S:
+                raise MpsFault(f"MPS {state} after {MPS_WAIT_S:.0f} s (needs {pvs.MPS})")
+            time.sleep(0.1)
+            state = {name: machine.get(name, as_string=True) for name in pvs.MPS}
+    except TimeoutError as err:
+        print(f"WARNING the MPS state didn't answer ({err}): this step reads without the MPS check")
+        return {"state": None, "waited_s": round(time.time() - start, 2), "settled_s": 0.0}
+    waited = time.time() - start
+    if faulted:
+        print(f"MPS clear after {waited:.0f} s: settling {SETTLE_S:.0f} s")
+        time.sleep(SETTLE_S)
+    return {"state": state, "waited_s": round(waited, 2), "settled_s": SETTLE_S if faulted else 0.0}
 
 
 class Background(NamedTuple):
@@ -476,7 +511,8 @@ def tcav_on(tcav: dict) -> bool:
 
 
 def step(background: Background, shots: int = SHOTS, every_s: float | None = None, shots_folder=None) -> Reading:
-    """One measurement step. Waits until SETTLE_S after this process's last write (actuate), then reads frames until
+    """One measurement step. Waits until SETTLE_S after this process's last write (actuate) and for the MPS state
+    (wait_for_mps: MpsFault if it doesn't clear), then reads frames until
     `shots` of them pass the shot cuts (acquire.capture, screen.accept: `every_s` after a kept shot, acquire.EVERY_S if
     None; acquire.RETRY_S after a rejected one), and reads them as the training data were read (screen.read_step) with
     `background`.
@@ -496,6 +532,7 @@ def step(background: Background, shots: int = SHOTS, every_s: float | None = Non
     every_s = acquire.EVERY_S if every_s is None else every_s
     settle = max(0.0, SETTLE_S - (time.time() - actuate.written_at)) if actuate.written_at else 0.0
     time.sleep(settle)
+    mps = wait_for_mps()
     start = time.perf_counter()
     before = machine.describe(list(pvs.SLOW))              # one read each, outside the capture
     read_before = time.perf_counter()
@@ -511,7 +548,7 @@ def step(background: Background, shots: int = SHOTS, every_s: float | None = Non
     per = read.shots
     record = {
         "background": background.path, "shots": shots, "every_s": every_s, "retry_s": acquire.RETRY_S,
-        "settle_s": settle,
+        "settle_s": settle, "mps": mps,
         "camera": capture.camera, "frames": len(capture.frames), "kept": len(read.kept),
         "rejected": dict(Counter(s["rejected"] for s in per if s["rejected"])),
         "updates": dict(Counter(u.name for u in capture.updates)), "missing_pvs": list(capture.missing),

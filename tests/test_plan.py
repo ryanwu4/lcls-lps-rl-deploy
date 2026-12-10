@@ -179,4 +179,5 @@ def test_a_stuck_search_ends_its_trial_not_the_block(armed, monkeypatch):     # 
     monkeypatch.setattr(plan, "RETRIES", 2)
     trials = plan.block(None, seed=7)
     stops = {t["controller"]: t["stop"] for t in trials}
-    assert stops["bo"].endswith("holds in a row") and stops["mbrl"] == stops["none"] == "the end of the schedule"
+    assert stops["bo"].endswith("holds in a row")
+    assert all(stops[c] == "the end of the schedule" for c in plan.CONTROLLERS if c != "bo")

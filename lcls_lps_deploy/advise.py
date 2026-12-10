@@ -57,7 +57,7 @@ BEAM_STATE = ("beam off the screen edges", "widths above the training cut", TRAI
                         # unreadable, in a way our moves can cause; the others (shots kept, beam, XTCAV) are
                         # acquisition faults. A hold is a beam-state hold only if the step had its beam (its beam check
                         # passed): with no beam the others fail too, and a beam trip isn't our moves.
-ACQUISITION_ERRORS = (TimeoutError, session.NoFrames)  # a step that raises one of these is an acquisition hold in run()
+ACQUISITION_ERRORS = (TimeoutError, session.NoFrames, session.MpsFault)  # a step raising one is an acquisition hold
 DAY_CHECK = None        # today's tools/day_check.py summary (load_day_check()); None: not loaded, the sign guard is off
                         # (a camera readback that didn't answer, no frames): no reading, take another step
 
