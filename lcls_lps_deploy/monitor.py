@@ -155,6 +155,8 @@ def trials(since=None, kinds=None, controller=None, goal=None, by_hand=False) ->
     for folder in _folders("V2", _since("all")):
         for plan in sorted(folder.glob("plan_*.jsonl")):
             for line in _jsonl(plan):
+                if line["episode_log"] is None:     # a trial plan.block skipped (the L2-sign guard): no episode
+                    continue
                 t = datetime.datetime.fromisoformat(line["time"])
                 log = _local(line["episode_log"])
                 logged.add(log.name)

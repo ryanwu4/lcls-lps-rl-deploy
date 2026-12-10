@@ -148,6 +148,13 @@ def test_trials_after_midnight(monkeypatch):
     assert len(monitor.trials(since="all")) == 4
 
 
+def test_a_skipped_trial_is_left_out(monkeypatch):
+    """plan.block logs a trial the L2-sign guard skipped with no episode log: the views go on without it."""
+    block(monkeypatch)
+    plan._trial("return", "A", "mbrl", None, "skipped: the L2-phase sign", order=list(READINGS), block="2026-12-10T15:00:00")
+    assert [t["controller"] for t in monitor.trials(kinds=("return",))] == list(READINGS)
+    monitor.dashboard()
+
 def test_running_trial_and_status(monkeypatch, tmp_path):
     """The trial running now (a run started, not in a plan log) is the last of trials(), with its planned proposals;
     status() names it and the write lock's holder and net move."""
