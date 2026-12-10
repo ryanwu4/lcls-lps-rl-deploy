@@ -39,7 +39,11 @@ import numpy as np
 
 from . import actuate, bo, controller, machine, pvs, screen, session, simplex
 
-POLICY = "lcls_ph7_trim_s1"          # the 12-08 pick (phases); the 6-knob one: lcls_all5_s0_seed0
+# The policies a trial can run, by the name the console gives it (Ryan 12-09): "pretrain", Ryan's (pretrained on the
+# Bmad and per-day linear plants, v7); "expdata", Jessie's (trained on the archive's data). Both phases only; their
+# six-knob versions are lcls_all5_s0_seed0 and jd_data_all_s1. They must move the same knobs: a session arms one set.
+POLICIES = {"pretrain": "lcls_ph7_trim_s1", "expdata": "jd_data_ph_s1"}
+POLICY = POLICIES["pretrain"]      # the default policy: controller "mbrl" runs it, and kinds() and pre_shift() read it
 # Policies that are stand-ins, not controllers for the machine: pre_shift() and use_goal() say so
 STAND_IN = {"lcls_smoke_linear_6knob": "a smoke-test export (BPTT on the linear plant), not the machine's controller"}
 GOAL_READINGS = 3       # record_goal() averages this many valid readings
@@ -57,30 +61,35 @@ ACQUISITION_ERRORS = (TimeoutError, session.NoFrames)  # a step that raises one 
 DAY_CHECK = None        # today's tools/day_check.py summary (load_day_check()); None: not loaded, the sign guard is off
                         # (a camera readback that didn't answer, no frames): no reading, take another step
 
-_policy: controller.Policy | None = None
+_policies: dict[str, controller.Policy] = {}     # loaded policies, by folder
 _readings: list[dict] = []          # this kernel's step()s: the Reading, its features (None if invalid), the writes
                                     # sent before and after it (actuate.writes)
 _episode: dict | None = None        # goal, the policy's inputs, the reading they are at, the last decision's outcome
 _proposal: dict | None = None       # the latest proposal
 
 
-def policy() -> controller.Policy:
-    """The policy (POLICY), loaded once (again if POLICY changed); its controls must be knobs of pvs.WRITE and its
-    action steps within their limits."""
-    global _policy
-    if _policy is None or _policy.name != POLICY:
-        p = controller.Policy(POLICY)
+def policy(folder: str | None = None) -> controller.Policy:
+    """The policy in policies/`folder`: by default the running episode's (use_goal), else POLICY. Loaded once; its
+    controls must be knobs of pvs.WRITE and its action steps within their limits."""
+    folder = folder or (_episode or {}).get("policy_folder") or POLICY
+    if folder not in _policies:
+        p = controller.Policy(folder)
         m = p.manifest
         if any(c not in KINDS for c in m["controls"]) or any(
                 s > pvs.WRITE[KINDS[c]]["step"] + 1e-9 for c, s in zip(m["controls"], m["action_step"])):
-            raise ValueError(f"{POLICY}: controls {m['controls']} with steps {m['action_step']} don't fit pvs.WRITE")
-        _policy = p
-    return _policy
+            raise ValueError(f"{folder}: controls {m['controls']} with steps {m['action_step']} don't fit pvs.WRITE")
+        _policies[folder] = p
+    return _policies[folder]
 
 
-def kinds() -> list[str]:
+def is_policy(controller: str) -> bool:
+    """Whether `controller` runs a policy: "mbrl" (POLICY) or a name in POLICIES."""
+    return controller == "mbrl" or controller in POLICIES
+
+
+def kinds(folder: str | None = None) -> list[str]:
     """The knobs the policy moves (pvs.WRITE's kinds), in its controls' order: a session arms these."""
-    return [KINDS[c] for c in policy().manifest["controls"]]
+    return [KINDS[c] for c in policy(folder).manifest["controls"]]
 
 
 def pre_shift(entered: dict) -> dict:
@@ -219,7 +228,7 @@ def guard_on() -> bool:
 
 
 def _sign_guard(controller: str) -> None:
-    if controller == "mbrl" and guard_on():
+    if is_policy(controller) and guard_on():
         raise RuntimeError(f"{GUARD}: MBRL proposals stay shadow (advise.DAY_CHECK)")
 
 
@@ -248,6 +257,7 @@ def use_goal(name: str, controller: str = "mbrl") -> dict:
     whether an old goal still applies is the operator's call. Manual moves are refused until end_episode(); a running
     episode ends first. Returns the episode log's first line.
 
+    controller: "mbrl", the policy POLICY; a name in POLICIES ("pretrain", "expdata"), that policy for this episode.
     controller="bo": Zihan's Bayesian optimisation proposes instead (bo.py), in the session's budget box about the arm
     point with bo.SETTINGS, which the log's first line records; the rest (goals, clips, holds, decisions, logs, run())
     is the same. Its moves may be longer than one write (apply() makes them in several).
@@ -263,20 +273,26 @@ def use_goal(name: str, controller: str = "mbrl") -> dict:
     latest = _latest()
     if latest["values"] is None:
         raise RuntimeError("the latest reading is invalid: an episode starts on a valid one")
-    if controller not in ("mbrl", "bo", "none", "simplex"):
-        raise ValueError(f"controller {controller!r}: 'mbrl', 'bo', 'simplex' or 'none'")
+    if not (is_policy(controller) or controller in ("bo", "none", "simplex")):
+        raise ValueError(f"controller {controller!r}: {', '.join(map(repr, POLICIES))}, 'mbrl', 'bo', 'simplex' "
+                         "or 'none'")
+    folder = POLICIES.get(controller, POLICY)
+    if kinds(folder) != kinds(POLICY):
+        raise ValueError(f"{controller}: {folder} moves {kinds(folder)}, not the session's {kinds(POLICY)} (POLICY's): "
+                         "the policies in POLICIES must move the same knobs")
     end_episode()
     now = datetime.datetime.now()
     _, net, budget, scale = _limits()
-    chosen, inputs = _proposer(controller, goal, latest["values"], net, budget, scale)
-    _episode = {"name": name, "goal": goal, "controller": controller, "policy": chosen, "inputs": inputs,
+    chosen, inputs = _proposer(controller, goal, latest["values"], net, budget, scale, folder)
+    _episode = {"name": name, "goal": goal, "controller": controller, "policy": chosen, "policy_folder": folder,
+                "inputs": inputs,
                 "reading": latest, "proposed": False, "outcome": None, "n": 0, "beam_holds": 0,
                 "log": _day() / f"episode_{now:%H%M%S}_{now.microsecond // 1000:03d}.jsonl"}
     _proposal = None
     actuate.episode = name
-    if controller == "mbrl" and POLICY in STAND_IN:
-        print(f"policy {POLICY}: {STAND_IN[POLICY]}")
-    if controller == "mbrl":
+    if is_policy(controller) and folder in STAND_IN:
+        print(f"policy {folder}: {STAND_IN[folder]}")
+    if is_policy(controller):
         _guard_notes(scale)
     print(f"goal {name}, recorded {goal['time']}: "
           + ", ".join(f"{g['key']} {goal[g['key']]:.1f}" for g in policy().manifest["goals"]))
@@ -285,12 +301,13 @@ def use_goal(name: str, controller: str = "mbrl") -> dict:
                  **_proposer_record(chosen), "code_sha256": session.code_sha256(), "reading": latest["reading"].path})
 
 
-def _proposer(kind: str, goal: dict, values: dict, net, budget, scale) -> tuple:
-    """The episode's proposer and its inputs: the policy (controller.py), or BO (bo.py) or simplex (simplex.py) in
-    the session's budget box from its net move."""
-    m = policy().manifest
-    if kind in ("mbrl", "none"):
-        return policy() if kind == "mbrl" else _NoAction(), controller.Episode(policy(), goal, values, scale)
+def _proposer(kind: str, goal: dict, values: dict, net, budget, scale, folder: str) -> tuple:
+    """The episode's proposer and its inputs: the policy in `folder` (controller.py), or BO (bo.py) or simplex
+    (simplex.py) in the session's budget box from its net move."""
+    m = policy(folder).manifest
+    if is_policy(kind) or kind == "none":
+        return (policy(folder) if is_policy(kind) else _NoAction()), controller.Episode(policy(folder), goal, values,
+                                                                                         scale)
     if kind == "bo":
         chosen = bo.Policy(m, budget, _arm_point())
         return chosen, bo.Episode(chosen, goal, values, scale, net)
@@ -312,8 +329,8 @@ def _proposer_record(chosen) -> dict:
     if isinstance(chosen, (bo.Policy, simplex.Policy)):
         return {chosen.name: {k: chosen.manifest[k] for k in ("settings", "budget", "start", "bounds")
                               if k in chosen.manifest}}
-    files = [controller.POLICIES / POLICY / f for f in ("policy.json", "weights.npz")]
-    return {"policy": POLICY, "policy_sha256": hashlib.sha256(b"".join(f.read_bytes() for f in files)).hexdigest()}
+    files = [controller.POLICIES / chosen.name / f for f in ("policy.json", "weights.npz")]
+    return {"policy": chosen.name, "policy_sha256": hashlib.sha256(b"".join(f.read_bytes() for f in files)).hexdigest()}
 
 
 def _arm_point() -> dict:
@@ -477,7 +494,7 @@ def run(background, schedule: list | None = None, shots: int = session.SHOTS, mi
     if not armed:
         print("not armed: a watch, proposals logged and nothing written")
     stop, current, left, held, began = None, None, None, 0, time.time()
-    if armed and e["controller"] == "mbrl" and guard_on():
+    if armed and is_policy(e["controller"]) and guard_on():
         stop = GUARD
     try:
         while stop is None:

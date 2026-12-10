@@ -4,7 +4,7 @@ and undo underneath.
 
   block(...)   return trials: a goal where the beam is, then for each controller in shuffled order: the same detune,
                32 closed-loop proposals, undo_all() back to the goal's setpoints (armed at the default budget)
-  hold(...)    one controller holding a goal for 30 min (armed at the console's HOLD_BUDGET, the trial limits)
+  hold(...)    one controller holding a goal for 15 min (armed at the console's HOLD_BUDGET, the trial limits)
   watch(...)   the same, disarmed, for stretches with ops' bunch-length feedbacks on (shadow proposals, nothing
                written)
   new_goal(...) a fresh goal where the beam is (steps until 3 are valid): before every hold, as block() records its goal
@@ -31,8 +31,8 @@ import numpy as np
 
 from . import actuate, advise, session
 
-CONTROLLERS = ("mbrl", "bo", "none")                # a block's controllers: the policy, Zihan's BO, no action; simplex
-                                                    # by controllers=("mbrl", "simplex", "none")
+CONTROLLERS = ("pretrain", "expdata", "bo", "none")  # a block's (Ryan 12-09): both policies (advise.POLICIES), Zihan's
+                                                      # BO, no action; simplex by controllers=(..., "simplex")
 # Each block's detune per knob (pvs.WRITE's unit), drawn uniformly between these (the policy's knobs scaled together),
 # each knob's sign at random but L2 phase's opposite to L1S phase's: their time-FWHM slopes have opposite signs on all
 # 6 archived plants, so same signs nearly cancel (12-09 audit; FACET's same-sign detunes started at the goal, 12-03)
@@ -40,7 +40,7 @@ CONTROLLERS = ("mbrl", "bo", "none")                # a block's controllers: the
 DETUNE = {"L1S_A": (0.25, 0.5), "L1S_P": (0.25, 0.5), "L1X_A": (0.25, 0.5), "L1X_P": (0.75, 1.5), "L2_A": (5.0, 10.0),
           "L2_P": (0.25, 0.5)}
 PROPOSALS = 32                                      # per return trial, as at FACET
-HOLD_MINUTES = 30
+HOLD_MINUTES = 15                                   # Ryan 12-09: 15 min, as FACET's holds ran
 RETRIES = 20                                        # holds in a row before a block stops
 BUDGET_USED = "the budget used up on every knob"    # run()'s stop when every proposal is clipped to 0: a trial result
 
@@ -70,7 +70,7 @@ def block(background, goal: str = "return", shots: int = session.SHOTS, controll
     print(f"block on goal {goal}: detune {', '.join(f'{k} {d:+.3f}' for k, d in detune.items())}; order {order}")
     done = []
     for controller in order:
-        if controller == "mbrl" and advise.guard_on():  # MBRL stays shadow today: its trial is skipped, the others run
+        if advise.is_policy(controller) and advise.guard_on():  # MBRL stays shadow today: skipped, the others run
             done.append(_trial("return", goal, controller, None, f"skipped: {advise.GUARD}", detune=detune, order=order,
                                block=block_id))
             continue
@@ -118,7 +118,7 @@ def watch(background, goal: str = "A", controller: str = "mbrl", minutes: float 
 
 
 def _hold(kind, background, goal, controller, minutes, shots) -> dict:
-    if kind == "hold" and controller == "mbrl" and advise.guard_on():     # a watch writes nothing: it runs shadow
+    if kind == "hold" and advise.is_policy(controller) and advise.guard_on():   # a watch writes nothing: runs shadow
         return _trial(kind, goal, controller, None, f"skipped: {advise.GUARD}", minutes=minutes)
     with _safe():
         _valid_step(background, shots, minutes=minutes)

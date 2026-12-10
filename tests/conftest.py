@@ -60,6 +60,8 @@ def test_policy(monkeypatch):
     day check loaded."""
     from lcls_lps_deploy import advise
     monkeypatch.setattr(advise, "POLICY", TEST_POLICY)
+    monkeypatch.setattr(advise, "POLICIES", {"pretrain": TEST_POLICY, "expdata": TEST_POLICY})    # names, same knobs
+    monkeypatch.setattr(advise, "_policies", {})
     monkeypatch.setattr(advise, "DAY_CHECK", None)          # restored after each test, also after load_day_check()
     monkeypatch.setattr(pvs, "SNAPSHOT", LABEL)     # a short label: the full one's ~50 reads a frame slow the replay
     from lcls_lps_deploy import actuate
