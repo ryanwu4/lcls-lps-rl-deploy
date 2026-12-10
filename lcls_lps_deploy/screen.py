@@ -37,6 +37,8 @@ SUM_RANGE = (1e5, 1e7)          # counts
 WIDTH_CUT = {"time_fwhm_px": 2.0, "energy_fwhm_px": 1.0}    # px: the training data's cut on each shot (a1_structure)
 BEAM_FREE_RMS = 60.0            # px: a crop with both rms widths above this is noise, no beam (the shot table's beam_free
                                 # frames read 70-78 px; every kept training shot, 9,595, reads 48 px or less on one axis)
+WHOLE_TIME = True       # the time FWHM spans a double-horned profile (widths(whole=True), 12-10); False: the training
+                        # data's peak_widths
 WIDTHS = ("time_fwhm_px", "energy_fwhm_px", "time_rms_px", "energy_rms_px", "time_w90_px", "energy_w90_px")
 
 
@@ -83,25 +85,17 @@ def crop(data: np.ndarray, background: np.ndarray) -> Crop:
     return Crop(cut, x, y, edges)
 
 
-def widths(p: np.ndarray) -> tuple:
+def widths(p: np.ndarray, whole: bool = False) -> tuple:
     """lcls_features.widths of one projection (px): the FWHM of the projection smoothed by a 2 px Gaussian, at half its
-    highest point (scipy's peak_widths' height and interpolation), between the outermost crossings of that height
-    rather than its highest lobe's; the rms and the 90 % core width of the projection clipped at 0; its mean.
+    highest point (scipy's peak_widths); the rms and the 90 % core width of the projection clipped at 0; its mean.
 
-    With one lobe above that height this is peak_widths' value. 12-10: a double-horned current profile whose middle
-    sat at that height read one horn (~13 px) or the whole bunch (~70 px) shot to shot; this reads the whole bunch."""
+    With `whole` (the time axis while WHOLE_TIME): the FWHM between the outermost crossings of that height, within the
+    region about the highest point above a quarter of it. With one lobe above half height it is peak_widths' value."""
     ps = ndimage.gaussian_filter1d(p, 2)
     k = int(np.argmax(ps))
-    prom, lb, rb = (v[0] for v in signal.peak_prominences(ps, [k]))
-    h = ps[k] - 0.5 * prom
-    above = lb + np.flatnonzero(ps[lb:rb + 1] > h)
-    if above.size == 0:         # no prominence (the maximum on the array's edge): peak_widths' 0
-        fwhm = 0.0
-    else:
-        i, j = max(above[0] - 1, lb), min(above[-1] + 1, rb)
-        left = i + (h - ps[i]) / (ps[i + 1] - ps[i]) if ps[i] < h else i
-        right = j - (h - ps[j]) / (ps[j - 1] - ps[j]) if ps[j] < h else j
-        fwhm = float(right - left)
+    fwhm = float(signal.peak_widths(ps, [k], rel_height=0.5)[0][0])
+    if whole and fwhm > 0:
+        fwhm = _whole_fwhm(ps, k)
     q = np.clip(p, 0, None)
     tot = q.sum()
     if tot <= 0:
@@ -114,12 +108,27 @@ def widths(p: np.ndarray) -> tuple:
     return fwhm, rms, w90, float(mu)
 
 
+def _whole_fwhm(ps: np.ndarray, k: int) -> float:
+    """peak_widths' height and interpolation at the outermost crossings: 12-10's double-horned current profile, its
+    middle at about half height, read one horn (~13 px) or the whole bunch (~70 px) shot to shot. Lobes past a dip
+    below a quarter of the highest point are left out: a separate blob, not the bunch."""
+    prom, lb, rb = (v[0] for v in signal.peak_prominences(ps, [k]))
+    _, _, left_q, right_q = (v[0] for v in signal.peak_widths(ps, [k], rel_height=0.75))
+    lb, rb = max(lb, int(np.floor(left_q))), min(rb, int(np.ceil(right_q)))
+    h = ps[k] - 0.5 * prom
+    above = lb + np.flatnonzero(ps[lb:rb + 1] > h)
+    i, j = max(above[0] - 1, lb), min(above[-1] + 1, rb)
+    left = i + (h - ps[i]) / (ps[i + 1] - ps[i]) if ps[i] < h else i
+    right = j - (h - ps[j]) / (ps[j - 1] - ps[j]) if ps[j] < h else j
+    return float(right - left)
+
+
 def shot_widths(image: np.ndarray) -> dict:
     """The widths of one crop (img[E, t]), as lcls_features.feats reads a processed crop: of its time projection (onto
     the columns) and its energy projection (onto the rows); with its sum and peak."""
     out = {}
     for name, axis in (("time", 0), ("energy", 1)):
-        fwhm, rms, w90, mu = widths(image.sum(axis=axis))
+        fwhm, rms, w90, mu = widths(image.sum(axis=axis), whole=WHOLE_TIME and name == "time")
         out.update({f"{name}_fwhm_px": fwhm, f"{name}_rms_px": rms, f"{name}_w90_px": w90, f"{name}_centre_px": mu})
     return {**out, "sum": float(image.sum()), "peak": float(image.max())}
 
