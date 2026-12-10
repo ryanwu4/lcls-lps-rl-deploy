@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from lcls_lps_deploy import acquire, pvs
+from lcls_lps_deploy import pvs
 
 REPO = Path(__file__).resolve().parents[1]
 LCLS = Path(os.environ.get("LCLS_MBRL", REPO.parent / "lcls-mbrl"))
@@ -149,6 +149,7 @@ def replay():
             mp.setenv(k, v)
         # the replay is N_FRAMES frames 0.2 s apart (6 s), then none: a step's 1 s wait after a rejected shot would
         # outlast it. Rejected shots are read at the IOC's rate here; machine.frames' waits are tested on a fake clock
+        from lcls_lps_deploy import acquire      # here: it imports pyepics, and tests/test_bo_xopt.py runs without it
         mp.setattr(acquire, "RETRY_S", 0.25)
         ioc = subprocess.Popen([sys.executable, REPO / "tests/soft_ioc.py"], stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, text=True, env={**os.environ, "PYTHONPATH": str(REPO)})
