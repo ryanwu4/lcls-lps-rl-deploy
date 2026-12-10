@@ -75,6 +75,24 @@ def test_trials_scores_and_figures(monkeypatch, capsys):
     assert monitor.save_finished() == [] and (written[0].parent / "trials.csv").exists()
 
 
+def test_dashboard_is_the_running_trial_its_block_and_the_newest_step(monkeypatch):
+    """dashboard() (Ryan 12-09: one screen): the last trial bold with its block's others faded (a watch: itself), its
+    goal cost, goal errors and each knob's net move; the newest step's four panels, or a note when there is none."""
+    block(monkeypatch)
+    n_goals, n_kinds = len(advise.policy().manifest["goals"]), len(advise.kinds())
+    fig = monitor.dashboard()
+    assert len(fig.axes) == 1 + n_goals + n_kinds + 4
+    assert fig.axes[0].get_title(loc="left") == "watch mbrl on A"
+    assert "no step to show yet" in [ax.get_title() for ax in fig.axes]
+    everything = monitor.trials()
+    monkeypatch.setattr(monitor, "trials", lambda **kw: [*everything[:2], {**everything[2], "running": True}])
+    fig = monitor.dashboard()
+    assert fig.axes[0].get_title(loc="left") == "return none on A, with its block's 2 other trials"
+    cost = fig.axes[0]
+    assert len(cost.lines) == 3 + 1                                   # three trials and the WITHIN_COST line
+    assert [line.get_linewidth() for line in cost.lines[:3]] == [0.9, 0.9, 2.2]    # the running one bold
+
+
 def test_trials_read_their_own_goals(monkeypatch):
     """A trial's goals and knobs come from its episode log, not from the policy this kernel would load (the monitor runs
     in its own kernel, with the module's default policy)."""
@@ -130,11 +148,11 @@ def test_running_trial_and_status(monkeypatch, tmp_path):
 
 
 def test_live_goes_on_past_a_failed_view(monkeypatch, capsys):
-    """A view that fails in live() (a file caught mid-write, say) is noted and the others still draw; the next refresh
-    tries it again."""
+    """A step that can't be read in live() (a file caught mid-write, say) is noted and the dashboard still draws; the
+    next refresh tries it again."""
     def caught_mid_write():
         raise EOFError("No data left in file")
-    monkeypatch.setattr(monitor, "latest_step", caught_mid_write)
+    monkeypatch.setattr(monitor, "_newest_step", caught_mid_write)
     shown = []
     monkeypatch.setattr("IPython.display.display", lambda fig: shown.append(fig))
     monitor.live(every_s=0, iterations=2, save=False)

@@ -98,13 +98,21 @@ def step(record: dict, medians: dict, updates: list):
     hollow, the step reading's as lines. Middle: every update of the six RF readbacks, each minus its median, with the
     setpoints' first and last values in the title. Bottom: every update of the BC1 and BC2 bunch-length signals, each
     as its change from its median in percent, exact zeros and NaN left out. Time from the first frame, by timestamp."""
+    fig = plt.figure(figsize=(13, 15))
+    grid = fig.add_gridspec(3, 2, height_ratios=[1.3, 1, 1])
+    title = step_panels(fig.add_subplot(grid[0, 0]), fig.add_subplot(grid[0, 1]), fig.add_subplot(grid[1, :]),
+                        fig.add_subplot(grid[2, :]), record, medians, updates)
+    fig.suptitle(title, fontsize=10)
+    fig.tight_layout()
+    return fig
+
+
+def step_panels(image, widths, rf, blen, record: dict, medians: dict, updates: list, legend_size: float = 8) -> str:
+    """step()'s four panels, drawn on the axes given (monitor.dashboard() draws them smaller, with `legend_size`);
+    returns the step's summary, step()'s title."""
     frames = record["per_frame"]
     t0 = frames["timestamp"][0]
     t = np.array(frames["timestamp"]) - t0
-    fig = plt.figure(figsize=(13, 15))
-    grid = fig.add_gridspec(3, 2, height_ratios=[1.3, 1, 1])
-    image, widths = fig.add_subplot(grid[0, 0]), fig.add_subplot(grid[0, 1])
-    rf, blen = fig.add_subplot(grid[1, :]), fig.add_subplot(grid[2, :])
     if "kept" in medians:
         image.imshow(medians["kept"], cmap="viridis", interpolation="nearest")
         projections(image, medians["kept"], record["reading"])
@@ -119,7 +127,7 @@ def step(record: dict, medians: dict, updates: list):
     widths.set_yscale("log")
     widths.set_xlabel("time from the first frame (s)")
     widths.set_ylabel("width (px)")
-    widths.legend(fontsize=8, ncol=2)
+    widths.legend(fontsize=legend_size, ncol=2)
     widths.set_title(f"rejected: {record['rejected'] or 'none'}", fontsize=9)
 
     for kind, name in pvs.MONITOR["RF readbacks"].items():
@@ -132,7 +140,7 @@ def step(record: dict, medians: dict, updates: list):
     rf.axhline(0, color="0.5", lw=1)
     rf.set_xlabel("time from the first frame (s), by timestamp")
     rf.set_ylabel("RF readback minus its median")
-    rf.legend(fontsize=8, ncol=2)
+    rf.legend(fontsize=legend_size, ncol=2)
     rf.set_title("; ".join(f"{kind} setpoint {changed(record['rf'].get(w['pv'], {'updates': 0}))}"
                            for kind, w in pvs.WRITE.items()), fontsize=8)
 
@@ -145,18 +153,16 @@ def step(record: dict, medians: dict, updates: list):
     blen.axhline(0, color="0.5", lw=1)
     blen.set_xlabel("time from the first frame (s), by timestamp")
     blen.set_ylabel("bunch length signal,\nchange from its median (%)")
-    blen.legend(fontsize=8)
+    blen.legend(fontsize=legend_size)
     tcav = [f"{name.split(':')[1]} {median(s)}" for name, s in record["tcav"].items() if name in pvs.TCAV_AMPLITUDES]
     blen.set_title("XTCAV amplitude: " + "; ".join(tcav), fontsize=8)
 
     r = record["reading"]
     failed = [name for name, ok in record["checks"].items() if not ok]
-    fig.suptitle(f"step: {'valid' if record['valid'] else 'invalid (' + '; '.join(failed) + ')'}\n"
-                 + ("no reading" if r is None else
-                    f"time FWHM {r['time_fwhm_px']:.1f} px, rms {r['time_rms_px']:.1f}; energy FWHM "
-                    f"{r['energy_fwhm_px']:.1f} px, rms {r['energy_rms_px']:.1f}"), fontsize=10)
-    fig.tight_layout()
-    return fig
+    return (f"step: {'valid' if record['valid'] else 'invalid (' + '; '.join(failed) + ')'}\n"
+            + ("no reading" if r is None else
+               f"time FWHM {r['time_fwhm_px']:.1f} px, rms {r['time_rms_px']:.1f}; energy FWHM "
+               f"{r['energy_fwhm_px']:.1f} px, rms {r['energy_rms_px']:.1f}"))
 
 
 def median(summary: dict) -> str:
