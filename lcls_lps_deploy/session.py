@@ -574,7 +574,7 @@ def step(background: Background, shots: int = SHOTS, every_s: float | None = Non
     arrays = {"frames": np.stack([f.data for f in capture.frames]), **frame_arrays(capture)}
     if read.median is not None:
         arrays["median_kept"] = read.median
-    np.savez_compressed(path.with_suffix(".npz"), **arrays)
+    np.savez(path.with_suffix(".npz"), **arrays)       # not compressed: that took ~2 s a step (12-10)
     return Reading(record, str(path), {} if read.median is None else {"kept": read.median}, capture.updates)
 
 
