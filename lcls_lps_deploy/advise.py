@@ -117,7 +117,7 @@ def pre_shift(entered: dict) -> dict:
     rows = [(f"XTCAV amplitude {name}", envelope.get("tcav"), None if v is None else v["value"])
             for name, v in tcav.items()]
     rows += [("beam rate, Hz (BC2 bunch-length updates in 2 s)", None, max(len(updates) - 1, 0) / 2),
-             ("free disk for records, GB (about 15 MB a step, 40 MB an unreadable one)", None, shutil.disk_usage(session.DATA).free / 1e9),
+             ("free disk for records, GB (about 35 MB a step, 40 MB an unreadable one)", None, shutil.disk_usage(session.DATA).free / 1e9),
              ("camera pixel size, um", None, None if resolution is None else resolution["value"])]
     for control, kind in zip(m["controls"], kinds()):
         v = setpoints[pvs.WRITE[kind]["pv"]]
